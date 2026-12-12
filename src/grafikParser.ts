@@ -5,9 +5,12 @@
 
 export type GrafikShift = {
   day: number
+  month?: number // 0-11, gdy arkusz zawiera daty z sąsiednich miesięcy
   raw: string
   start?: string
   end?: string
+  planHours?: string
+  doneHours?: string
 }
 
 export type GrafikEmployee = {
@@ -101,6 +104,9 @@ export function parseGrafik(content: string, fileName = ''): GrafikParseResult {
     ? rowsFromHtml(content)
     : rowsFromDelimited(content)
 
+  const gallup = parseGallupLayout(rows, month, year)
+  if (gallup) return gallup
+
   // Wiersz nagłówkowy: najwięcej komórek będących numerem dnia (1-31),
   // najlepiej w rosnącej kolejności.
   let headerIdx = -1
@@ -146,4 +152,131 @@ export function parseGrafik(content: string, fileName = ''): GrafikParseResult {
   }
 
   return { employees, month, year, dayColumns: dayCols.size }
+}
+
+// Plik zapisany z przeglądarki (.mht/.mhtml) zawiera kilka części MIME:
+// ramkę Excela, arkusz (sheet001.htm), style itd. Wybieramy część
+// z największą tabelą i dekodujemy ją jako windows-1250.
+export function decodeGrafikFile(buffer: ArrayBuffer, fileName = ''): string {
+  const bytes = new Uint8Array(buffer)
+  const head = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 2000))
+  const isMhtml =
+    /\.mht(ml)?$/i.test(fileName) ||
+    head.includes('multipart/related') ||
+    head.includes('Snapshot-Content-Location')
+  if (isMhtml) {
+    const raw = new TextDecoder('windows-1250').decode(bytes)
+    const parts = raw.split(/------MultipartBoundary--[^\r\n]+/)
+    let best = ''
+    for (const part of parts) {
+      const htmlStart = part.search(/<html[\s>]/i)
+      if (htmlStart === -1) continue
+      const html = part.slice(htmlStart)
+      if (/<table[\s>]/i.test(html) && html.length > best.length) best = html
+    }
+    if (best) return best
+  }
+  // Zwykły HTML/CSV: wykryj kodowanie z meta albo znaków diakrytycznych
+  const probe = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 4000))
+  if (/windows-1250|iso-8859-2/i.test(probe)) {
+    return new TextDecoder('windows-1250').decode(bytes)
+  }
+  return new TextDecoder('utf-8').decode(bytes)
+}
+
+const MONTH_ABBR: Record<string, number> = {
+  sty: 0, lut: 1, mar: 2, kwi: 3, maj: 4, cze: 5,
+  lip: 6, sie: 7, wrz: 8, paz: 9, lis: 10, gru: 11,
+}
+
+// Układ arkusza z grafiku (Excel HTML): tygodnie ułożone obok siebie,
+// każdy blok to [nr, nazwisko i imię, dzień: zmiana/plan/wykonanie, ...],
+// a w nagłówku daty w rodzaju "1.gru", "30.11".
+function parseGallupLayout(
+  rows: string[][],
+  month?: number,
+  year?: number,
+): GrafikParseResult | null {
+  let headerIdx = -1
+  let dateCols = new Map<number, { day: number; month: number }>()
+  rows.forEach((row, idx) => {
+    const cols = new Map<number, { day: number; month: number }>()
+    row.forEach((cell, col) => {
+      const m = cell.trim().match(/^(\d{1,2})\.([a-ząćęłńóśźż]{3}|\d{1,2})$/i)
+      if (!m) return
+      const day = Number(m[1])
+      const monthIdx = /^\d+$/.test(m[2])
+        ? Number(m[2]) - 1
+        : MONTH_ABBR[normalize(m[2])]
+      if (day >= 1 && day <= 31 && monthIdx !== undefined && monthIdx >= 0 && monthIdx <= 11) {
+        cols.set(col, { day, month: monthIdx })
+      }
+    })
+    if (cols.size >= 7 && cols.size > dateCols.size) {
+      headerIdx = idx
+      dateCols = cols
+    }
+  })
+  if (headerIdx === -1) return null
+
+  const body = rows.slice(headerIdx + 1)
+  // Kolumny z nazwiskami: dużo komórek "Nazwisko Imię" w wierszach poniżej
+  const maxCol = Math.max(...rows.map((r) => r.length))
+  const nameCols: number[] = []
+  for (let col = 0; col < maxCol; col++) {
+    let hits = 0
+    for (const row of body) {
+      const v = (row[col] || '').trim()
+      if (/^[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+\s+[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+$/.test(v)) hits++
+    }
+    if (hits >= 5) nameCols.push(col)
+  }
+  if (!nameCols.length) return null
+
+  const byName = new Map<string, Map<string, GrafikShift>>()
+  for (const row of body) {
+    nameCols.forEach((nameCol, blockIdx) => {
+      const name = (row[nameCol] || '').trim()
+      if (!/^[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż-]+\s+[A-ZĄĆĘŁŃÓŚŹŻ]/.test(name)) return
+      // wiersz pracownika ma numer porządkowy przed nazwiskiem
+      const nr = (row[nameCol - 1] || '').trim()
+      if (nr && !/^\d+$/.test(nr)) return
+      const nextNameCol = nameCols[blockIdx + 1] ?? Infinity
+      if (!byName.has(name)) byName.set(name, new Map())
+      const shifts = byName.get(name)!
+      dateCols.forEach(({ day, month: shiftMonth }, col) => {
+        if (col <= nameCol || col >= nextNameCol) return
+        const raw = (row[col] || '').trim()
+        if (!raw || raw === '0' || raw === '-') return
+        const key = `${shiftMonth}-${day}`
+        if (!shifts.has(key)) {
+          shifts.set(key, {
+            day,
+            month: shiftMonth,
+            raw,
+            ...parseShiftCell(raw),
+            planHours: (row[col + 1] || '').trim() || undefined,
+            doneHours: (row[col + 2] || '').trim() || undefined,
+          })
+        }
+      })
+    })
+  }
+
+  const employees = [...byName.entries()]
+    .map(([name, shifts]) => ({
+      name,
+      shifts: [...shifts.values()].sort(
+        (a, b) => (a.month ?? 0) - (b.month ?? 0) || a.day - b.day,
+      ),
+    }))
+    .filter((e) => e.shifts.length)
+    .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+
+  if (!employees.length) return null
+  // miesiąc główny = najczęstszy miesiąc w nagłówku
+  const counts = new Map<number, number>()
+  dateCols.forEach(({ month: m }) => counts.set(m, (counts.get(m) || 0) + 1))
+  const mainMonth = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+  return { employees, month: mainMonth ?? month, year, dayColumns: dateCols.size }
 }

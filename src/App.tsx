@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
-import { parseGrafik, type GrafikParseResult } from './grafikParser'
+import { decodeGrafikFile, parseGrafik, type GrafikParseResult } from './grafikParser'
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -103,18 +103,20 @@ function GrafikDownload({
   const [uploaded, setUploaded] = useState<{ name: string; content: string } | null>(null)
   const [parsed, setParsed] = useState<GrafikParseResult | null>(null)
   const [employee, setEmployee] = useState('')
+  const [nameSearch, setNameSearch] = useState('')
   const [month, setMonth] = useState(today.getMonth())
   const [year, setYear] = useState(today.getFullYear())
   const [imported, setImported] = useState<string | null>(null)
 
   async function handleUpload(file: File | undefined) {
     if (!file) return
-    const content = await file.text()
+    const content = decodeGrafikFile(await file.arrayBuffer(), file.name)
     setUploaded({ name: file.name, content })
     setImported(null)
     const result = parseGrafik(content, file.name)
     setParsed(result)
-    setEmployee(result.employees[0]?.name ?? '')
+    setEmployee('')
+    setNameSearch('')
     if (result.month !== undefined) setMonth(result.month)
     if (result.year !== undefined) setYear(result.year)
   }
@@ -125,7 +127,9 @@ function GrafikDownload({
   function importShifts() {
     if (!selected) return
     const entries: DayEntry[] = timedShifts.map((s) => {
-      const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(s.day).padStart(2, '0')}`
+      const shiftMonth = s.month ?? month
+      const shiftYear = shiftMonth === 11 && month === 0 ? year - 1 : year
+      const date = `${shiftYear}-${String(shiftMonth + 1).padStart(2, '0')}-${String(s.day).padStart(2, '0')}`
       const [sh, sm] = s.start!.split(':').map(Number)
       const [eh, em] = s.end!.split(':').map(Number)
       let hours = eh + em / 60 - (sh + sm / 60)
@@ -166,7 +170,7 @@ function GrafikDownload({
         <label className="grafik-upload">
           Wgraj pobrany arkusz
           <input
-            type="file" accept=".html,.htm,.xls,.csv,.txt"
+            type="file" accept=".html,.htm,.mht,.mhtml,.xls,.csv,.txt"
             onChange={(e) => handleUpload(e.target.files?.[0])}
           />
         </label>
@@ -190,15 +194,29 @@ function GrafikDownload({
             ✓ Rozpoznano {parsed.employees.length} pracowników
             {parsed.dayColumns ? ` i ${parsed.dayColumns} dni` : ''} z pliku {uploaded?.name}.
           </p>
+          <p className="hint">Wybierz, czyj plan chcesz zobaczyć:</p>
           <div className="grafik-creds">
+            <label>
+              Szukaj nazwiska
+              <input
+                type="search" value={nameSearch}
+                onChange={(e) => setNameSearch(e.target.value)}
+                placeholder="np. Kowalski"
+              />
+            </label>
             <label>
               Pracownik
               <select value={employee} onChange={(e) => setEmployee(e.target.value)}>
-                {parsed.employees.map((e) => (
-                  <option key={e.name} value={e.name}>
-                    {e.name} ({e.shifts.length} wpisów)
-                  </option>
-                ))}
+                <option value="">— wybierz pracownika —</option>
+                {parsed.employees
+                  .filter((e) =>
+                    e.name.toLowerCase().includes(nameSearch.trim().toLowerCase()),
+                  )
+                  .map((e) => (
+                    <option key={e.name} value={e.name}>
+                      {e.name} ({e.shifts.length} wpisów)
+                    </option>
+                  ))}
               </select>
             </label>
             <label>
@@ -220,13 +238,19 @@ function GrafikDownload({
           {selected && (
             <ul className="schedule">
               {selected.shifts.map((s) => (
-                <li key={s.day}>
-                  <strong>{s.day} {MONTHS[month]}</strong>
+                <li key={`${s.month ?? month}-${s.day}`}>
+                  <strong>{s.day} {MONTHS[s.month ?? month]}</strong>
                   <span>{s.start && s.end ? `${s.start}–${s.end}` : s.raw}</span>
+                  {(s.planHours || s.doneHours) && (
+                    <span className="hint">
+                      plan {s.planHours || '—'} h · wykonanie {s.doneHours || '—'} h
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
           )}
+          {selected && (
           <div className="actions">
             <button
               type="button" className="primary" onClick={importShifts}
@@ -235,6 +259,7 @@ function GrafikDownload({
               Wgraj zmiany do kalendarza ({timedShifts.length})
             </button>
           </div>
+          )}
           {selected && timedShifts.length < selected.shifts.length && (
             <p className="hint">
               Do kalendarza trafiają tylko wpisy z godzinami (np. 8:00–16:00).
