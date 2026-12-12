@@ -175,3 +175,11 @@ body {
   .grafik-creds { grid-template-columns: 1fr; }
   .month-buttons { grid-template-columns: repeat(3, 1fr); }
 }
+.grafik-manual { margin-top: 18px; border-top: 1px solid rgba(148, 163, 184, .18); padding-top: 16px; }
+.grafik-open { text-decoration: none; display: inline-block; font-weight: 700; border-radius: 14px; padding: 12px 18px; }
+.grafik-upload {
+  font-weight: 700; cursor: pointer; border-radius: 14px; padding: 12px 18px;
+  color: #c4b5fd; background: rgba(124, 58, 237, .2);
+  border: 1px solid rgba(167, 139, 250, .42);
+}
+.grafik-upload input { display: none; }

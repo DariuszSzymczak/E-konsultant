@@ -118,6 +118,13 @@ function GrafikDownload() {
   const [saved, setSaved] = useState(false)
   const [loading, setLoading] = useState<number | null>(null)
   const [result, setResult] = useState<GrafikResult | null>(null)
+  const [uploaded, setUploaded] = useState<{ name: string; content: string } | null>(null)
+
+  async function handleUpload(file: File | undefined) {
+    if (!file) return
+    const content = await file.text()
+    setUploaded({ name: file.name, content })
+  }
 
   useEffect(() => {
     try {
@@ -221,6 +228,38 @@ function GrafikDownload() {
             {loading === i ? 'Pobieram…' : name}
           </button>
         ))}
+      </div>
+      <div className="grafik-manual">
+        <p className="hint">
+          Serwer grafiku blokuje połączenia spoza Polski (403 jeszcze przed sprawdzeniem
+          loginu), więc automatyczne pobieranie przez Vercela nie przejdzie. Działa za to
+          droga przez Twoją przeglądarkę: otwórz grafik, zaloguj się, kliknij miesiąc
+          przy NN, zapisz stronę/plik na urządzeniu i wgraj go tutaj.
+        </p>
+        <div className="actions">
+          <a
+            className="primary grafik-open" href="https://grafik2.galluppolska.pl/"
+            target="_blank" rel="noreferrer"
+          >
+            Otwórz stronę grafiku
+          </a>
+          <label className="grafik-upload">
+            Wgraj pobrany arkusz
+            <input
+              type="file" accept=".html,.htm,.xls,.xlsx,.csv,.txt"
+              onChange={(e) => handleUpload(e.target.files?.[0])}
+            />
+          </label>
+        </div>
+        {uploaded && (
+          <div className="grafik-ok">
+            <p>✓ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB)</p>
+            <iframe
+              className="grafik-preview" title="Podgląd wgranego grafiku"
+              sandbox="" srcDoc={uploaded.content}
+            />
+          </div>
+        )}
       </div>
       {result && !result.ok && (
         <p className="grafik-error">
