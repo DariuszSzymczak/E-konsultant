@@ -92,6 +92,164 @@ function BarChart({
   )
 }
 
+
+const GRAFIK_CREDS_KEY = 'e-konsultant-grafik-credentials-v1'
+const GRAFIK_MONTHS = [
+  'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
+  'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień',
+]
+
+type GrafikResult = {
+  ok: boolean
+  month?: string
+  url?: string
+  size?: number
+  contentType?: string
+  encoding?: string
+  content?: string
+  error?: string
+  status?: number
+  stage?: string
+}
+
+function GrafikDownload() {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [loading, setLoading] = useState<number | null>(null)
+  const [result, setResult] = useState<GrafikResult | null>(null)
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(GRAFIK_CREDS_KEY)
+      if (raw) {
+        const creds = JSON.parse(raw)
+        setUsername(creds.username || '')
+        setPassword(creds.password || '')
+        setSaved(Boolean(creds.username))
+      }
+    } catch { /* brak zapisanych danych */ }
+  }, [])
+
+  function saveCreds() {
+    localStorage.setItem(GRAFIK_CREDS_KEY, JSON.stringify({ username, password }))
+    setSaved(true)
+  }
+
+  function clearCreds() {
+    localStorage.removeItem(GRAFIK_CREDS_KEY)
+    setUsername('')
+    setPassword('')
+    setSaved(false)
+  }
+
+  async function downloadMonth(month: number) {
+    if (!username || !password) {
+      setResult({ ok: false, error: 'Najpierw wpisz login i hasło do grafiku.' })
+      return
+    }
+    saveCreds()
+    setLoading(month)
+    setResult(null)
+    try {
+      const r = await fetch('/api/grafik', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, month }),
+      })
+      const data = (await r.json()) as GrafikResult
+      setResult(data)
+    } catch {
+      setResult({ ok: false, error: 'Nie udało się połączyć z funkcją pobierania.' })
+    } finally {
+      setLoading(null)
+    }
+  }
+
+  function saveFile() {
+    if (!result?.content) return
+    const isBase64 = result.encoding === 'base64'
+    const bytes = isBase64
+      ? Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0))
+      : new TextEncoder().encode(result.content)
+    const blob = new Blob([bytes], { type: result.contentType || 'application/octet-stream' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `grafik-nn-${(result.month || 'miesiac').toLowerCase()}`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  return (
+    <section className="card grafik">
+      <h2>⬇ Pobierz grafik (NN)</h2>
+      <p className="hint">
+        Wpisz dane logowania do planu pracy — zapiszą się tylko na tym urządzeniu
+        (localStorage) i będą używane do pobierania grafiku.
+      </p>
+      <div className="grafik-creds">
+        <label>
+          Użytkownik
+          <input
+            type="text" autoComplete="username" value={username}
+            onChange={(e) => { setUsername(e.target.value); setSaved(false) }}
+            placeholder="login do grafiku"
+          />
+        </label>
+        <label>
+          Hasło
+          <input
+            type="password" autoComplete="current-password" value={password}
+            onChange={(e) => { setPassword(e.target.value); setSaved(false) }}
+            placeholder="hasło do grafiku"
+          />
+        </label>
+        <div className="actions">
+          <button type="button" className="primary" onClick={saveCreds}>
+            {saved ? 'Zapisane ✓' : 'Zapisz dane'}
+          </button>
+          <button type="button" className="danger" onClick={clearCreds}>Usuń dane</button>
+        </div>
+      </div>
+      <p className="hint">Wybierz miesiąc, żeby pobrać arkusz grafiku NN:</p>
+      <div className="month-buttons">
+        {GRAFIK_MONTHS.map((name, i) => (
+          <button
+            key={name} type="button" disabled={loading !== null}
+            onClick={() => downloadMonth(i)}
+          >
+            {loading === i ? 'Pobieram…' : name}
+          </button>
+        ))}
+      </div>
+      {result && !result.ok && (
+        <p className="grafik-error">
+          ⚠ {result.error}
+          {result.stage ? ` (etap: ${result.stage})` : ''}
+        </p>
+      )}
+      {result?.ok && (
+        <div className="grafik-ok">
+          <p>
+            ✓ Pobrano grafik NN — {result.month} ({Math.round((result.size || 0) / 1024)} kB)
+          </p>
+          <div className="actions">
+            <button type="button" className="primary" onClick={saveFile}>
+              Zapisz plik na urządzeniu
+            </button>
+          </div>
+          {result.encoding === 'utf-8' && result.content && (
+            <iframe
+              className="grafik-preview" title="Podgląd grafiku"
+              sandbox="" srcDoc={result.content}
+            />
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function App() {
   const today = useMemo(() => new Date(), [])
   const [entries, setEntries] = useState<Record<string, DayEntry>>(loadEntries)
@@ -317,6 +475,8 @@ export default function App() {
           </ul>
         )}
       </section>
+
+      <GrafikDownload />
 
       <BarChart
         title="Wykres tygodniowy"
