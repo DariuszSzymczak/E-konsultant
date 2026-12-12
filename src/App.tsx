@@ -189,22 +189,28 @@ export default function App() {
   return (
     <main className="app">
       <header className="header">
+        <div className="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 0 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg>
+        </div>
         <div>
-          <h1>📞 E-Konsultant</h1>
+          <h1>E-Konsultant</h1>
           <p>Grafik pracy, godziny i umówieni klienci — wszystko w jednym miejscu.</p>
         </div>
       </header>
 
       <section className="summary">
-        <div className="card stat">
+        <div className="card stat stat-blue">
+          <span className="stat-icon">◷</span>
           <span>Tydzień</span>
           <strong>{weekSum.hours} h · {weekSum.clients} klientów</strong>
         </div>
-        <div className="card stat">
+        <div className="card stat stat-green">
+          <span className="stat-icon">▦</span>
           <span>Miesiąc ({MONTHS[viewMonth]})</span>
           <strong>{monthSum.hours} h · {monthSum.clients} klientów</strong>
         </div>
-        <div className="card stat">
+        <div className="card stat stat-violet">
+          <span className="stat-icon">↗</span>
           <span>Klienci / godzina (miesiąc)</span>
           <strong>{perHour}</strong>
         </div>
