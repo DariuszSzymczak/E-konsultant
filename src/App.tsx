@@ -1,0 +1,330 @@
+import { useEffect, useMemo, useState } from 'react'
+import './App.css'
+
+type DayEntry = {
+  date: string // YYYY-MM-DD
+  shiftStart: string
+  shiftEnd: string
+  hours: number
+  clients: number
+  note: string
+}
+
+const STORAGE_KEY = 'e-konsultant-entries-v1'
+const WEEKDAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd']
+const MONTHS = [
+  'styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec',
+  'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień',
+]
+
+function toKey(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function parseKey(key: string): Date {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+function addDays(d: Date, n: number): Date {
+  const copy = new Date(d)
+  copy.setDate(copy.getDate() + n)
+  return copy
+}
+
+function mondayOf(d: Date): Date {
+  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  const dow = (copy.getDay() + 6) % 7 // poniedziałek = 0
+  copy.setDate(copy.getDate() - dow)
+  return copy
+}
+
+function loadEntries(): Record<string, DayEntry> {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function BarChart({
+  title,
+  labels,
+  hours,
+  clients,
+}: {
+  title: string
+  labels: string[]
+  hours: number[]
+  clients: number[]
+}) {
+  const max = Math.max(1, ...hours, ...clients)
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      <div className="legend">
+        <span><i className="dot hours" /> Godziny pracy</span>
+        <span><i className="dot clients" /> Umówieni klienci</span>
+      </div>
+      <div className="chart">
+        {labels.map((label, i) => (
+          <div className="chart-col" key={`${label}-${i}`}>
+            <div className="bars">
+              <div
+                className="bar hours"
+                style={{ height: `${(hours[i] / max) * 100}%` }}
+                title={`${label}: ${hours[i]} h`}
+              />
+              <div
+                className="bar clients"
+                style={{ height: `${(clients[i] / max) * 100}%` }}
+                title={`${label}: ${clients[i]} klientów`}
+              />
+            </div>
+            <span className="chart-label">{label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export default function App() {
+  const today = useMemo(() => new Date(), [])
+  const [entries, setEntries] = useState<Record<string, DayEntry>>(loadEntries)
+  const [viewYear, setViewYear] = useState(today.getFullYear())
+  const [viewMonth, setViewMonth] = useState(today.getMonth())
+  const [selected, setSelected] = useState<string>(toKey(today))
+
+  const [shiftStart, setShiftStart] = useState('')
+  const [shiftEnd, setShiftEnd] = useState('')
+  const [hours, setHours] = useState('')
+  const [clients, setClients] = useState('')
+  const [note, setNote] = useState('')
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
+  }, [entries])
+
+  useEffect(() => {
+    const entry = entries[selected]
+    setShiftStart(entry?.shiftStart ?? '')
+    setShiftEnd(entry?.shiftEnd ?? '')
+    setHours(entry ? String(entry.hours || '') : '')
+    setClients(entry ? String(entry.clients || '') : '')
+    setNote(entry?.note ?? '')
+  }, [selected, entries])
+
+  const calendarDays = useMemo(() => {
+    const first = new Date(viewYear, viewMonth, 1)
+    const start = mondayOf(first)
+    return Array.from({ length: 42 }, (_, i) => addDays(start, i))
+  }, [viewYear, viewMonth])
+
+  const weekDays = useMemo(() => {
+    const monday = mondayOf(parseKey(selected))
+    return Array.from({ length: 7 }, (_, i) => addDays(monday, i))
+  }, [selected])
+
+  const monthDays = useMemo(() => {
+    const count = new Date(viewYear, viewMonth + 1, 0).getDate()
+    return Array.from({ length: count }, (_, i) => new Date(viewYear, viewMonth, i + 1))
+  }, [viewYear, viewMonth])
+
+  const sum = (days: Date[]) =>
+    days.reduce(
+      (acc, d) => {
+        const e = entries[toKey(d)]
+        return {
+          hours: acc.hours + (e?.hours || 0),
+          clients: acc.clients + (e?.clients || 0),
+        }
+      },
+      { hours: 0, clients: 0 },
+    )
+
+  const weekSum = sum(weekDays)
+  const monthSum = sum(monthDays)
+  const perHour = monthSum.hours > 0 ? (monthSum.clients / monthSum.hours).toFixed(2) : '0'
+
+  const upcoming = useMemo(() => {
+    const todayKey = toKey(today)
+    return Object.values(entries)
+      .filter((e) => e.date >= todayKey && (e.shiftStart || e.shiftEnd))
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 14)
+  }, [entries, today])
+
+  function changeMonth(delta: number) {
+    const next = new Date(viewYear, viewMonth + delta, 1)
+    setViewYear(next.getFullYear())
+    setViewMonth(next.getMonth())
+  }
+
+  function saveDay() {
+    const entry: DayEntry = {
+      date: selected,
+      shiftStart,
+      shiftEnd,
+      hours: Number(hours) || 0,
+      clients: Number(clients) || 0,
+      note: note.trim(),
+    }
+    setEntries((prev) => ({ ...prev, [selected]: entry }))
+  }
+
+  function deleteDay() {
+    setEntries((prev) => {
+      const copy = { ...prev }
+      delete copy[selected]
+      return copy
+    })
+  }
+
+  const selectedDate = parseKey(selected)
+
+  return (
+    <main className="app">
+      <header className="header">
+        <div>
+          <h1>📞 E-Konsultant</h1>
+          <p>Grafik pracy, godziny i umówieni klienci — wszystko w jednym miejscu.</p>
+        </div>
+      </header>
+
+      <section className="summary">
+        <div className="card stat">
+          <span>Tydzień</span>
+          <strong>{weekSum.hours} h · {weekSum.clients} klientów</strong>
+        </div>
+        <div className="card stat">
+          <span>Miesiąc ({MONTHS[viewMonth]})</span>
+          <strong>{monthSum.hours} h · {monthSum.clients} klientów</strong>
+        </div>
+        <div className="card stat">
+          <span>Klienci / godzina (miesiąc)</span>
+          <strong>{perHour}</strong>
+        </div>
+      </section>
+
+      <div className="layout">
+        <section className="card calendar">
+          <div className="calendar-head">
+            <button type="button" onClick={() => changeMonth(-1)}>‹</button>
+            <h2>{MONTHS[viewMonth]} {viewYear}</h2>
+            <button type="button" onClick={() => changeMonth(1)}>›</button>
+          </div>
+          <div className="weekdays">
+            {WEEKDAYS.map((d) => <span key={d}>{d}</span>)}
+          </div>
+          <div className="days">
+            {calendarDays.map((day) => {
+              const key = toKey(day)
+              const entry = entries[key]
+              const classes = [
+                'day',
+                day.getMonth() !== viewMonth ? 'outside' : '',
+                key === toKey(today) ? 'today' : '',
+                key === selected ? 'selected' : '',
+              ].join(' ')
+              return (
+                <button type="button" key={key} className={classes} onClick={() => setSelected(key)}>
+                  <span className="day-number">{day.getDate()}</span>
+                  {entry?.shiftStart && (
+                    <span className="day-shift">{entry.shiftStart}–{entry.shiftEnd || '?'}</span>
+                  )}
+                  {entry && (entry.hours > 0 || entry.clients > 0) && (
+                    <span className="day-data">{entry.hours} h · {entry.clients} kl.</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        <section className="card editor">
+          <h2>
+            {selectedDate.toLocaleDateString('pl-PL', {
+              weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+            })}
+          </h2>
+          <label>
+            Zmiana od
+            <input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} />
+          </label>
+          <label>
+            Zmiana do
+            <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} />
+          </label>
+          <label>
+            Ile godzin robiłem/am
+            <input
+              type="number" min="0" step="0.25" inputMode="decimal"
+              value={hours} onChange={(e) => setHours(e.target.value)} placeholder="np. 8"
+            />
+          </label>
+          <label>
+            Ilu klientów umówiłem/am
+            <input
+              type="number" min="0" step="1" inputMode="numeric"
+              value={clients} onChange={(e) => setClients(e.target.value)} placeholder="np. 12"
+            />
+          </label>
+          <label>
+            Notatka
+            <input
+              type="text" value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder="opcjonalnie"
+            />
+          </label>
+          <div className="actions">
+            <button type="button" className="primary" onClick={saveDay}>Zapisz dzień</button>
+            <button type="button" className="danger" onClick={deleteDay}>Usuń wpis</button>
+          </div>
+          <p className="hint">Dane zapisują się lokalnie w tej przeglądarce.</p>
+        </section>
+      </div>
+
+      <section className="card">
+        <h2>Mój grafik — najbliższe zmiany</h2>
+        {upcoming.length === 0 ? (
+          <p className="hint">
+            Brak wpisanych zmian. Kliknij dzień w kalendarzu i wpisz godziny zmiany
+            (np. 8:00–16:00), a pojawi się tutaj.
+          </p>
+        ) : (
+          <ul className="schedule">
+            {upcoming.map((e) => (
+              <li key={e.date}>
+                <strong>
+                  {parseKey(e.date).toLocaleDateString('pl-PL', {
+                    weekday: 'short', day: 'numeric', month: 'short',
+                  })}
+                </strong>
+                <span>{e.shiftStart}–{e.shiftEnd || '?'}</span>
+                {e.note && <span className="hint">{e.note}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <BarChart
+        title="Wykres tygodniowy"
+        labels={weekDays.map((d, i) => `${WEEKDAYS[i]} ${d.getDate()}`)}
+        hours={weekDays.map((d) => entries[toKey(d)]?.hours || 0)}
+        clients={weekDays.map((d) => entries[toKey(d)]?.clients || 0)}
+      />
+
+      <BarChart
+        title={`Wykres miesięczny — ${MONTHS[viewMonth]} ${viewYear}`}
+        labels={monthDays.map((d) => String(d.getDate()))}
+        hours={monthDays.map((d) => entries[toKey(d)]?.hours || 0)}
+        clients={monthDays.map((d) => entries[toKey(d)]?.clients || 0)}
+      />
+    </main>
+  )
+}
