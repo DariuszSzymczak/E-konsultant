@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
+import { parseGrafik, type GrafikParseResult } from './grafikParser'
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -93,196 +94,155 @@ function BarChart({
 }
 
 
-const GRAFIK_CREDS_KEY = 'e-konsultant-grafik-credentials-v1'
-const GRAFIK_MONTHS = [
-  'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
-  'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień',
-]
-
-type GrafikResult = {
-  ok: boolean
-  month?: string
-  url?: string
-  size?: number
-  contentType?: string
-  encoding?: string
-  content?: string
-  error?: string
-  status?: number
-  stage?: string
-}
-
-function GrafikDownload() {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [saved, setSaved] = useState(false)
-  const [loading, setLoading] = useState<number | null>(null)
-  const [result, setResult] = useState<GrafikResult | null>(null)
+function GrafikDownload({
+  onImport,
+}: {
+  onImport: (entries: DayEntry[]) => void
+}) {
+  const today = new Date()
   const [uploaded, setUploaded] = useState<{ name: string; content: string } | null>(null)
+  const [parsed, setParsed] = useState<GrafikParseResult | null>(null)
+  const [employee, setEmployee] = useState('')
+  const [month, setMonth] = useState(today.getMonth())
+  const [year, setYear] = useState(today.getFullYear())
+  const [imported, setImported] = useState<string | null>(null)
 
   async function handleUpload(file: File | undefined) {
     if (!file) return
     const content = await file.text()
     setUploaded({ name: file.name, content })
+    setImported(null)
+    const result = parseGrafik(content, file.name)
+    setParsed(result)
+    setEmployee(result.employees[0]?.name ?? '')
+    if (result.month !== undefined) setMonth(result.month)
+    if (result.year !== undefined) setYear(result.year)
   }
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(GRAFIK_CREDS_KEY)
-      if (raw) {
-        const creds = JSON.parse(raw)
-        setUsername(creds.username || '')
-        setPassword(creds.password || '')
-        setSaved(Boolean(creds.username))
+  const selected = parsed?.employees.find((e) => e.name === employee)
+  const timedShifts = selected?.shifts.filter((s) => s.start && s.end) ?? []
+
+  function importShifts() {
+    if (!selected) return
+    const entries: DayEntry[] = timedShifts.map((s) => {
+      const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(s.day).padStart(2, '0')}`
+      const [sh, sm] = s.start!.split(':').map(Number)
+      const [eh, em] = s.end!.split(':').map(Number)
+      let hours = eh + em / 60 - (sh + sm / 60)
+      if (hours < 0) hours += 24
+      return {
+        date,
+        shiftStart: s.start!,
+        shiftEnd: s.end!,
+        hours: Math.round(hours * 100) / 100,
+        clients: 0,
+        note: 'Grafik NN',
       }
-    } catch { /* brak zapisanych danych */ }
-  }, [])
-
-  function saveCreds() {
-    localStorage.setItem(GRAFIK_CREDS_KEY, JSON.stringify({ username, password }))
-    setSaved(true)
-  }
-
-  function clearCreds() {
-    localStorage.removeItem(GRAFIK_CREDS_KEY)
-    setUsername('')
-    setPassword('')
-    setSaved(false)
-  }
-
-  async function downloadMonth(month: number) {
-    if (!username || !password) {
-      setResult({ ok: false, error: 'Najpierw wpisz login i hasło do grafiku.' })
-      return
-    }
-    saveCreds()
-    setLoading(month)
-    setResult(null)
-    try {
-      const r = await fetch('/api/grafik', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, month }),
-      })
-      const data = (await r.json()) as GrafikResult
-      setResult(data)
-    } catch {
-      setResult({ ok: false, error: 'Nie udało się połączyć z funkcją pobierania.' })
-    } finally {
-      setLoading(null)
-    }
-  }
-
-  function saveFile() {
-    if (!result?.content) return
-    const isBase64 = result.encoding === 'base64'
-    const bytes = isBase64
-      ? Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0))
-      : new TextEncoder().encode(result.content)
-    const blob = new Blob([bytes], { type: result.contentType || 'application/octet-stream' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `grafik-nn-${(result.month || 'miesiac').toLowerCase()}`
-    a.click()
-    URL.revokeObjectURL(a.href)
+    })
+    onImport(entries)
+    setImported(
+      `Wgrano ${entries.length} zmian: ${selected.name}, ${MONTHS[month]} ${year}. ` +
+        'Zobaczysz je w kalendarzu i w sekcji „Mój grafik”.',
+    )
   }
 
   return (
     <section className="card grafik">
-      <h2>⬇ Pobierz grafik (NN)</h2>
+      <h2>⬇ Grafik NN — wgraj arkusz</h2>
       <p className="hint">
-        Wpisz dane logowania do planu pracy — zapiszą się tylko na tym urządzeniu
-        (localStorage) i będą używane do pobierania grafiku.
+        Serwer grafiku blokuje połączenia spoza Polski (403 jeszcze przed sprawdzeniem
+        loginu), więc automatyczne pobieranie przez Vercela nie przejdzie. Działa za to
+        droga przez Twoją przeglądarkę: otwórz grafik, zaloguj się, kliknij miesiąc
+        przy NN, zapisz stronę/plik na urządzeniu i wgraj go tutaj — apka sama wyciągnie
+        z niego pracowników i ich zmiany.
       </p>
-      <div className="grafik-creds">
-        <label>
-          Użytkownik
+      <div className="actions">
+        <a
+          className="primary grafik-open" href="https://grafik2.galluppolska.pl/"
+          target="_blank" rel="noreferrer"
+        >
+          Otwórz stronę grafiku
+        </a>
+        <label className="grafik-upload">
+          Wgraj pobrany arkusz
           <input
-            type="text" autoComplete="username" value={username}
-            onChange={(e) => { setUsername(e.target.value); setSaved(false) }}
-            placeholder="login do grafiku"
+            type="file" accept=".html,.htm,.xls,.csv,.txt"
+            onChange={(e) => handleUpload(e.target.files?.[0])}
           />
         </label>
-        <label>
-          Hasło
-          <input
-            type="password" autoComplete="current-password" value={password}
-            onChange={(e) => { setPassword(e.target.value); setSaved(false) }}
-            placeholder="hasło do grafiku"
-          />
-        </label>
-        <div className="actions">
-          <button type="button" className="primary" onClick={saveCreds}>
-            {saved ? 'Zapisane ✓' : 'Zapisz dane'}
-          </button>
-          <button type="button" className="danger" onClick={clearCreds}>Usuń dane</button>
-        </div>
       </div>
-      <p className="hint">Wybierz miesiąc, żeby pobrać arkusz grafiku NN:</p>
-      <div className="month-buttons">
-        {GRAFIK_MONTHS.map((name, i) => (
-          <button
-            key={name} type="button" disabled={loading !== null}
-            onClick={() => downloadMonth(i)}
-          >
-            {loading === i ? 'Pobieram…' : name}
-          </button>
-        ))}
-      </div>
-      <div className="grafik-manual">
-        <p className="hint">
-          Serwer grafiku blokuje połączenia spoza Polski (403 jeszcze przed sprawdzeniem
-          loginu), więc automatyczne pobieranie przez Vercela nie przejdzie. Działa za to
-          droga przez Twoją przeglądarkę: otwórz grafik, zaloguj się, kliknij miesiąc
-          przy NN, zapisz stronę/plik na urządzeniu i wgraj go tutaj.
-        </p>
-        <div className="actions">
-          <a
-            className="primary grafik-open" href="https://grafik2.galluppolska.pl/"
-            target="_blank" rel="noreferrer"
-          >
-            Otwórz stronę grafiku
-          </a>
-          <label className="grafik-upload">
-            Wgraj pobrany arkusz
-            <input
-              type="file" accept=".html,.htm,.xls,.xlsx,.csv,.txt"
-              onChange={(e) => handleUpload(e.target.files?.[0])}
-            />
-          </label>
-        </div>
-        {uploaded && (
-          <div className="grafik-ok">
-            <p>✓ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB)</p>
-            <iframe
-              className="grafik-preview" title="Podgląd wgranego grafiku"
-              sandbox="" srcDoc={uploaded.content}
-            />
-          </div>
-        )}
-      </div>
-      {result && !result.ok && (
-        <p className="grafik-error">
-          ⚠ {result.error}
-          {result.stage ? ` (etap: ${result.stage})` : ''}
-        </p>
-      )}
-      {result?.ok && (
+      {uploaded && parsed && parsed.employees.length === 0 && (
         <div className="grafik-ok">
           <p>
-            ✓ Pobrano grafik NN — {result.month} ({Math.round((result.size || 0) / 1024)} kB)
+            ✓ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB),
+            ale nie udało się automatycznie rozpoznać tabeli pracowników. Poniżej jest
+            podgląd — wyślij ten plik do Puszka, a dopasuje wyciąganie do jego formatu.
           </p>
+          <iframe
+            className="grafik-preview" title="Podgląd wgranego grafiku"
+            sandbox="" srcDoc={uploaded.content}
+          />
+        </div>
+      )}
+      {parsed && parsed.employees.length > 0 && (
+        <div className="grafik-extract">
+          <p className="grafik-ok">
+            ✓ Rozpoznano {parsed.employees.length} pracowników
+            {parsed.dayColumns ? ` i ${parsed.dayColumns} dni` : ''} z pliku {uploaded?.name}.
+          </p>
+          <div className="grafik-creds">
+            <label>
+              Pracownik
+              <select value={employee} onChange={(e) => setEmployee(e.target.value)}>
+                {parsed.employees.map((e) => (
+                  <option key={e.name} value={e.name}>
+                    {e.name} ({e.shifts.length} wpisów)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Miesiąc
+              <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+                {MONTHS.map((name, i) => (
+                  <option key={name} value={i}>{name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Rok
+              <input
+                type="number" value={year}
+                onChange={(e) => setYear(Number(e.target.value) || today.getFullYear())}
+              />
+            </label>
+          </div>
+          {selected && (
+            <ul className="schedule">
+              {selected.shifts.map((s) => (
+                <li key={s.day}>
+                  <strong>{s.day} {MONTHS[month]}</strong>
+                  <span>{s.start && s.end ? `${s.start}–${s.end}` : s.raw}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="actions">
-            <button type="button" className="primary" onClick={saveFile}>
-              Zapisz plik na urządzeniu
+            <button
+              type="button" className="primary" onClick={importShifts}
+              disabled={!timedShifts.length}
+            >
+              Wgraj zmiany do kalendarza ({timedShifts.length})
             </button>
           </div>
-          {result.encoding === 'utf-8' && result.content && (
-            <iframe
-              className="grafik-preview" title="Podgląd grafiku"
-              sandbox="" srcDoc={result.content}
-            />
+          {selected && timedShifts.length < selected.shifts.length && (
+            <p className="hint">
+              Do kalendarza trafiają tylko wpisy z godzinami (np. 8:00–16:00).
+              Kody bez godzin, np. wolne czy urlop, widać na liście powyżej,
+              ale nie są wpisywane jako zmiany.
+            </p>
           )}
+          {imported && <p className="grafik-ok">✓ {imported}</p>}
         </div>
       )}
     </section>
@@ -515,7 +475,20 @@ export default function App() {
         )}
       </section>
 
-      <GrafikDownload />
+      <GrafikDownload
+        onImport={(imported) =>
+          setEntries((prev) => {
+            const next = { ...prev }
+            for (const entry of imported) {
+              const existing = next[entry.date]
+              next[entry.date] = existing
+                ? { ...entry, clients: existing.clients, note: existing.note || entry.note, hours: existing.hours || entry.hours }
+                : entry
+            }
+            return next
+          })
+        }
+      />
 
       <BarChart
         title="Wykres tygodniowy"

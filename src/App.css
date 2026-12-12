@@ -183,3 +183,11 @@ body {
   border: 1px solid rgba(167, 139, 250, .42);
 }
 .grafik-upload input { display: none; }
+.grafik-creds select {
+  font: inherit; padding: 12px 14px; border: 1.5px solid rgba(148, 163, 184, .24);
+  border-radius: 14px; background: rgba(2, 6, 23, .62); color: #f1f5f9; text-transform: capitalize;
+}
+.grafik-creds select:focus { outline: none; border-color: #a78bfa; box-shadow: 0 0 0 4px rgba(167, 139, 250, .2); }
+.grafik-extract { margin-top: 16px; }
+.grafik-extract .schedule { margin-bottom: 14px; max-height: 420px; overflow: auto; }
+.actions button:disabled { opacity: .5; cursor: not-allowed; }
