@@ -23,6 +23,7 @@ export type GrafikParseResult = {
   month?: number // 0-11
   year?: number
   dayColumns: number
+  debug?: string
 }
 
 const MONTH_NAMES: Record<string, number> = {
@@ -128,7 +129,12 @@ export function parseGrafik(content: string, fileName = ''): GrafikParseResult {
     }
   })
 
-  if (headerIdx === -1) return { employees: [], month, year, dayColumns: 0 }
+  if (headerIdx === -1) {
+    return {
+      employees: [], month, year, dayColumns: 0,
+      debug: `wierszy w pliku: ${rows.length}, nie znaleziono nagłówka z datami`,
+    }
+  }
 
   const firstDayCol = Math.min(...dayCols.keys())
   const employees: GrafikEmployee[] = []

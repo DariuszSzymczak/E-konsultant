@@ -110,7 +110,17 @@ function GrafikDownload({
 
   async function handleUpload(file: File | undefined) {
     if (!file) return
-    const content = decodeGrafikFile(await file.arrayBuffer(), file.name)
+    let content = ''
+    try {
+      content = decodeGrafikFile(await file.arrayBuffer(), file.name)
+    } catch {
+      setUploaded({ name: file.name, content: '' })
+      setParsed({
+        employees: [], dayColumns: 0,
+        debug: 'nie udało się odczytać pliku na tym urządzeniu',
+      })
+      return
+    }
     setUploaded({ name: file.name, content })
     setImported(null)
     const result = parseGrafik(content, file.name)
@@ -157,8 +167,9 @@ function GrafikDownload({
         Serwer grafiku blokuje połączenia spoza Polski (403 jeszcze przed sprawdzeniem
         loginu), więc automatyczne pobieranie przez Vercela nie przejdzie. Działa za to
         droga przez Twoją przeglądarkę: otwórz grafik, zaloguj się, kliknij miesiąc
-        przy NN, zapisz stronę/plik na urządzeniu i wgraj go tutaj — apka sama wyciągnie
-        z niego pracowników i ich zmiany.
+        przy NN, zapisz stronę jako jeden plik (.mht) i wgraj go tutaj — apka sama
+        wyciągnie z niego pracowników i ich zmiany. Sam plik .htm (kilkanaście kB)
+        to tylko ramka Excela bez tabeli, więc nie zadziała.
       </p>
       <div className="actions">
         <a
@@ -170,22 +181,30 @@ function GrafikDownload({
         <label className="grafik-upload">
           Wgraj pobrany arkusz
           <input
-            type="file" accept=".html,.htm,.mht,.mhtml,.xls,.csv,.txt"
+            type="file" accept=".html,.htm,.mht,.mhtml,.xls,.xlsx,.csv,.txt,*/*"
             onChange={(e) => handleUpload(e.target.files?.[0])}
           />
         </label>
       </div>
       {uploaded && parsed && parsed.employees.length === 0 && (
         <div className="grafik-ok">
-          <p>
-            ✓ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB),
-            ale nie udało się automatycznie rozpoznać tabeli pracowników. Poniżej jest
-            podgląd — wyślij ten plik do Puszka, a dopasuje wyciąganie do jego formatu.
-          </p>
-          <iframe
-            className="grafik-preview" title="Podgląd wgranego grafiku"
-            sandbox="" srcDoc={uploaded.content}
-          />
+          {/sheet\d+\.htm|_pliki\/|<frameset/i.test(uploaded.content) ? (
+            <p>
+              ⚠️ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB)
+              — to sama ramka Excela, tabela grafiku jest w osobnym pliku
+              (folder „_pliki”, plik sheet001.htm), więc podgląd jest pusty.
+              Wgraj zamiast tego stronę zapisaną jako jeden plik .mht
+              (w przeglądarce: Zapisz stronę jako → jeden plik) albo sam
+              plik sheet001.htm z folderu „_pliki”.
+            </p>
+          ) : (
+            <p>
+              ✓ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB),
+              ale nie udało się automatycznie rozpoznać tabeli pracowników
+              {parsed.debug ? ` (${parsed.debug})` : ''}. Wyślij ten plik do Puszka,
+              a dopasuje wyciąganie do jego formatu.
+            </p>
+          )}
         </div>
       )}
       {parsed && parsed.employees.length > 0 && (
