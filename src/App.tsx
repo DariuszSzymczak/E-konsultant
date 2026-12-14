@@ -136,6 +136,8 @@ function GrafikDownload({
   const [employees, setEmployees] = useState<DbEmployee[]>([])
   const [employee, setEmployee] = useState('')
   const [nameSearch, setNameSearch] = useState('')
+  const [listOpen, setListOpen] = useState(false)
+  const [activeIdx, setActiveIdx] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [imported, setImported] = useState<string | null>(null)
@@ -272,6 +274,22 @@ function GrafikDownload({
     }
   }
 
+  const normalizeName = (s: string) =>
+    s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l')
+  const filteredEmployees = employees.filter((e) => {
+    const query = normalizeName(nameSearch.trim())
+    if (!query) return true
+    const name = normalizeName(e.name)
+    return query.split(/\s+/).every((part) => name.includes(part))
+  })
+
+  function chooseEmployee(name: string) {
+    setEmployee(name)
+    setNameSearch(name)
+    setListOpen(false)
+    setImported(null)
+  }
+
   const selected = employees.find((e) => e.name === employee)
   const timedShifts = selected?.shifts.filter((s) => s.start && s.end) ?? []
 
@@ -356,29 +374,62 @@ function GrafikDownload({
                 ))}
               </select>
             </label>
-            <label>
-              Szukaj nazwiska
-              <input
-                type="search" value={nameSearch}
-                onChange={(e) => setNameSearch(e.target.value)}
-                placeholder="np. Kowalski"
-              />
-            </label>
-            <label>
-              Pracownik
-              <select value={employee} onChange={(e) => setEmployee(e.target.value)}>
-                <option value="">— wybierz pracownika —</option>
-                {employees
-                  .filter((e) =>
-                    e.name.toLowerCase().includes(nameSearch.trim().toLowerCase()),
-                  )
-                  .map((e) => (
-                    <option key={e.name} value={e.name}>
-                      {e.name} ({e.shifts.length} wpisów)
-                    </option>
+            <div className="employee-search">
+              <label>
+                Pracownik — wpisz imię lub nazwisko
+                <input
+                  type="search" value={nameSearch} autoComplete="off"
+                  placeholder="zacznij pisać, np. kow…"
+                  onFocus={() => setListOpen(true)}
+                  onBlur={() => window.setTimeout(() => setListOpen(false), 150)}
+                  onChange={(e) => {
+                    setNameSearch(e.target.value)
+                    setEmployee('')
+                    setImported(null)
+                    setActiveIdx(0)
+                    setListOpen(true)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault()
+                      setListOpen(true)
+                      setActiveIdx((i) => Math.min(i + 1, filteredEmployees.length - 1))
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      setActiveIdx((i) => Math.max(i - 1, 0))
+                    } else if (e.key === 'Enter' && listOpen && filteredEmployees[activeIdx]) {
+                      e.preventDefault()
+                      chooseEmployee(filteredEmployees[activeIdx].name)
+                    } else if (e.key === 'Escape') {
+                      setListOpen(false)
+                    }
+                  }}
+                />
+              </label>
+              {listOpen && (
+                <ul className="employee-list">
+                  {filteredEmployees.length === 0 && (
+                    <li className="employee-empty">Brak osób pasujących do „{nameSearch}”</li>
+                  )}
+                  {filteredEmployees.map((e, i) => (
+                    <li key={e.name}>
+                      <button
+                        type="button"
+                        className={i === activeIdx ? 'active' : ''}
+                        onMouseEnter={() => setActiveIdx(i)}
+                        onMouseDown={(ev) => {
+                          ev.preventDefault()
+                          chooseEmployee(e.name)
+                        }}
+                      >
+                        <span>{e.name}</span>
+                        <span className="employee-count">{e.shifts.length} wpisów</span>
+                      </button>
+                    </li>
                   ))}
-              </select>
-            </label>
+                </ul>
+              )}
+            </div>
           </div>
           {selected && (
             <ul className="schedule">
