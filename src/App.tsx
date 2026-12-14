@@ -661,10 +661,18 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
                 <button type="button" key={key} className={classes} onClick={() => setSelected(key)}>
                   <span className="day-number">{day.getDate()}</span>
                   {entry?.shiftStart && (
-                    <span className="day-shift">{entry.shiftStart}–{entry.shiftEnd || '?'}</span>
+                    <>
+                      <span className="day-shift">{entry.shiftStart}–{entry.shiftEnd || '?'}</span>
+                      <span className="day-shift-short">
+                        {entry.shiftStart.replace(':00', '')}–{(entry.shiftEnd || '?').replace(':00', '')}
+                      </span>
+                    </>
                   )}
                   {entry && (entry.hours > 0 || entry.clients > 0) && (
                     <span className="day-data">{entry.hours} h · {entry.clients} kl.</span>
+                  )}
+                  {entry && entry.clients > 0 && (
+                    <span className="day-clients">{entry.clients} kl.</span>
                   )}
                 </button>
               )
