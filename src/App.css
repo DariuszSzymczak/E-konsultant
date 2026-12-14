@@ -300,11 +300,19 @@ body {
 
 @page { size: A4 portrait; margin: 12mm; }
 @media print {
-  body { background: #fff !important; }
-  body * { visibility: hidden; }
-  .print-sheet, .print-sheet * { visibility: visible; }
+  body { background: #fff !important; min-height: 0; }
+  /* Reszta apki znika z układu, nie tylko z widoku, żeby po arkuszu
+     grafiku nie było dodatkowych pustych stron. */
+  .app { display: block; max-width: none; padding: 0; }
+  .app > *:not(:has(.print-sheet)) { display: none !important; }
+  .card.grafik {
+    background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none;
+  }
+  .card.grafik > *:not(:has(.print-sheet)) { display: none !important; }
+  .grafik-extract { margin: 0; }
+  .grafik-extract > *:not(.print-sheet) { display: none !important; }
   .print-sheet {
-    display: block; position: absolute; top: 0; left: 0; width: 100%;
+    display: block; width: 100%;
     color: #111; font-family: Inter, system-ui, sans-serif;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
