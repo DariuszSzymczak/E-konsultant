@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
-import { decodeGrafikFile, parseGrafik, type GrafikParseResult } from './grafikParser'
+import { decodeGrafikFile, parseGrafik } from './grafikParser'
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -12,6 +12,8 @@ type DayEntry = {
 }
 
 const STORAGE_KEY = 'e-konsultant-entries-v1'
+const SUPABASE_URL = 'https://cbbqjnvqzerajuilhfjp.supabase.co'
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNiYnFqbnZxemVyYWp1aWxoZmpwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzEyNjYsImV4cCI6MjExMjUwNzI2Nn0.QG13wuKlhm6yj19u3I8cZayGf5SRBHw8pr0jjs9Y7hY'
 const WEEKDAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd']
 const MONTHS = [
   'styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec',
@@ -94,52 +96,189 @@ function BarChart({
 }
 
 
+type DbMonth = { year: number; month: number; employees: number }
+type DbShift = {
+  day: number
+  raw: string
+  start?: string
+  end?: string
+  planHours?: string
+  doneHours?: string
+}
+type DbEmployee = { name: string; shifts: DbShift[] }
+
+async function supabaseRpc<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json() as Promise<T>
+}
+
 function GrafikDownload({
   onImport,
+  token,
+  role,
 }: {
   onImport: (entries: DayEntry[]) => void
+  token: string
+  role: string
 }) {
   const today = new Date()
-  const [uploaded, setUploaded] = useState<{ name: string; content: string } | null>(null)
-  const [parsed, setParsed] = useState<GrafikParseResult | null>(null)
+  const [months, setMonths] = useState<DbMonth[]>([])
+  const [monthKey, setMonthKey] = useState('')
+  const [employees, setEmployees] = useState<DbEmployee[]>([])
   const [employee, setEmployee] = useState('')
   const [nameSearch, setNameSearch] = useState('')
-  const [month, setMonth] = useState(today.getMonth())
-  const [year, setYear] = useState(today.getFullYear())
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [imported, setImported] = useState<string | null>(null)
+  const [uploadMsg, setUploadMsg] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const [selYear, selMonth] = monthKey
+    ? monthKey.split('-').map(Number)
+    : [today.getFullYear(), today.getMonth()]
+
+  async function loadMonths(preferKey?: string) {
+    const data = await supabaseRpc<DbMonth[]>('get_e_konsultant_months', { p_token: token })
+    setMonths(data)
+    const currentKey = `${today.getFullYear()}-${today.getMonth()}`
+    const keys = data.map((m) => `${m.year}-${m.month}`)
+    setMonthKey(
+      preferKey && keys.includes(preferKey)
+        ? preferKey
+        : keys.includes(currentKey)
+          ? currentKey
+          : (keys[keys.length - 1] ?? ''),
+    )
+    return data
+  }
+
+  useEffect(() => {
+    loadMonths()
+      .catch(() => setError('Nie udało się pobrać grafiku z bazy. Odśwież stronę.'))
+      .finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!monthKey) {
+      setEmployees([])
+      return
+    }
+    let cancelled = false
+    supabaseRpc<
+      {
+        employee: string
+        day: number
+        raw: string
+        shift_start: string | null
+        shift_end: string | null
+        plan_hours: string | null
+        done_hours: string | null
+      }[]
+    >('get_e_konsultant_schedule', { p_token: token, p_year: selYear, p_month: selMonth })
+      .then((rows) => {
+        if (cancelled) return
+        const byName = new Map<string, DbShift[]>()
+        for (const row of rows) {
+          if (!byName.has(row.employee)) byName.set(row.employee, [])
+          byName.get(row.employee)!.push({
+            day: row.day,
+            raw: row.raw,
+            start: row.shift_start ?? undefined,
+            end: row.shift_end ?? undefined,
+            planHours: row.plan_hours ?? undefined,
+            doneHours: row.done_hours ?? undefined,
+          })
+        }
+        setEmployees(
+          [...byName.entries()]
+            .map(([name, shifts]) => ({ name, shifts: shifts.sort((a, b) => a.day - b.day) }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'pl')),
+        )
+        setEmployee('')
+        setNameSearch('')
+        setImported(null)
+      })
+      .catch(() => {
+        if (!cancelled) setError('Nie udało się pobrać grafiku tego miesiąca z bazy.')
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monthKey])
 
   async function handleUpload(file: File | undefined) {
     if (!file) return
-    let content = ''
+    setSaving(true)
+    setUploadMsg(null)
+    setError('')
     try {
-      content = decodeGrafikFile(await file.arrayBuffer(), file.name)
-    } catch {
-      setUploaded({ name: file.name, content: '' })
-      setParsed({
-        employees: [], dayColumns: 0,
-        debug: 'nie udało się odczytać pliku na tym urządzeniu',
+      const content = decodeGrafikFile(await file.arrayBuffer(), file.name)
+      const result = parseGrafik(content, file.name)
+      if (!result.employees.length) {
+        setUploadMsg(
+          /sheet\d+\.htm|_pliki\/|<frameset/i.test(content)
+            ? '⚠️ To sama ramka Excela (.htm) bez tabeli. Wgraj stronę zapisaną jako jeden plik .mht albo plik sheet001.htm z folderu „_pliki”.'
+            : `⚠️ Nie rozpoznano tabeli pracowników w tym pliku${result.debug ? ` (${result.debug})` : ''}.`,
+        )
+        return
+      }
+      const baseMonth = result.month ?? today.getMonth()
+      const baseYear = result.year ?? today.getFullYear()
+      const rows: Record<string, unknown>[] = []
+      for (const emp of result.employees) {
+        for (const s of emp.shifts) {
+          const m = s.month ?? baseMonth
+          const y = baseMonth === 0 && m === 11 ? baseYear - 1
+            : baseMonth === 11 && m === 0 ? baseYear + 1
+            : baseYear
+          rows.push({
+            year: y,
+            month: m,
+            employee: emp.name,
+            day: s.day,
+            raw: s.raw,
+            shift_start: s.start ?? null,
+            shift_end: s.end ?? null,
+            plan_hours: s.planHours ?? null,
+            done_hours: s.doneHours ?? null,
+          })
+        }
+      }
+      const saved = await supabaseRpc<number>('save_e_konsultant_schedule', {
+        p_token: token,
+        p_rows: rows,
       })
-      return
+      const monthNames = [...new Set(rows.map((r) => `${MONTHS[r.month as number]} ${r.year}`))]
+      setUploadMsg(
+        `✓ Zapisano do bazy: ${saved} wpisów, ${result.employees.length} pracowników ` +
+          `(${monthNames.join(', ')}). Zespół widzi już te dane bez wgrywania pliku.`,
+      )
+      await loadMonths(`${baseYear}-${baseMonth}`)
+    } catch {
+      setUploadMsg('⚠️ Nie udało się zapisać grafiku do bazy. Sprawdź, czy jesteś zalogowany jako admin, i spróbuj ponownie.')
+    } finally {
+      setSaving(false)
     }
-    setUploaded({ name: file.name, content })
-    setImported(null)
-    const result = parseGrafik(content, file.name)
-    setParsed(result)
-    setEmployee('')
-    setNameSearch('')
-    if (result.month !== undefined) setMonth(result.month)
-    if (result.year !== undefined) setYear(result.year)
   }
 
-  const selected = parsed?.employees.find((e) => e.name === employee)
+  const selected = employees.find((e) => e.name === employee)
   const timedShifts = selected?.shifts.filter((s) => s.start && s.end) ?? []
 
   function importShifts() {
     if (!selected) return
     const entries: DayEntry[] = timedShifts.map((s) => {
-      const shiftMonth = s.month ?? month
-      const shiftYear = shiftMonth === 11 && month === 0 ? year - 1 : year
-      const date = `${shiftYear}-${String(shiftMonth + 1).padStart(2, '0')}-${String(s.day).padStart(2, '0')}`
+      const date = `${selYear}-${String(selMonth + 1).padStart(2, '0')}-${String(s.day).padStart(2, '0')}`
       const [sh, sm] = s.start!.split(':').map(Number)
       const [eh, em] = s.end!.split(':').map(Number)
       let hours = eh + em / 60 - (sh + sm / 60)
@@ -155,66 +294,68 @@ function GrafikDownload({
     })
     onImport(entries)
     setImported(
-      `Wgrano ${entries.length} zmian: ${selected.name}, ${MONTHS[month]} ${year}. ` +
+      `Wgrano ${entries.length} zmian: ${selected.name}, ${MONTHS[selMonth]} ${selYear}. ` +
         'Zobaczysz je w kalendarzu i w sekcji „Mój grafik”.',
     )
   }
 
   return (
     <section className="card grafik">
-      <h2>⬇ Grafik NN — wgraj arkusz</h2>
-      <p className="hint">
-        Serwer grafiku blokuje połączenia spoza Polski (403 jeszcze przed sprawdzeniem
-        loginu), więc automatyczne pobieranie przez Vercela nie przejdzie. Działa za to
-        droga przez Twoją przeglądarkę: otwórz grafik, zaloguj się, kliknij miesiąc
-        przy NN, zapisz stronę jako jeden plik (.mht) i wgraj go tutaj — apka sama
-        wyciągnie z niego pracowników i ich zmiany. Sam plik .htm (kilkanaście kB)
-        to tylko ramka Excela bez tabeli, więc nie zadziała.
-      </p>
-      <div className="actions">
-        <a
-          className="primary grafik-open" href="https://grafik2.galluppolska.pl/"
-          target="_blank" rel="noreferrer"
-        >
-          Otwórz stronę grafiku
-        </a>
-        <label className="grafik-upload">
-          Wgraj pobrany arkusz
-          <input
-            type="file" accept=".html,.htm,.mht,.mhtml,.xls,.xlsx,.csv,.txt,*/*"
-            onChange={(e) => handleUpload(e.target.files?.[0])}
-          />
-        </label>
-      </div>
-      {uploaded && parsed && parsed.employees.length === 0 && (
-        <div className="grafik-ok">
-          {/sheet\d+\.htm|_pliki\/|<frameset/i.test(uploaded.content) ? (
-            <p>
-              ⚠️ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB)
-              — to sama ramka Excela, tabela grafiku jest w osobnym pliku
-              (folder „_pliki”, plik sheet001.htm), więc podgląd jest pusty.
-              Wgraj zamiast tego stronę zapisaną jako jeden plik .mht
-              (w przeglądarce: Zapisz stronę jako → jeden plik) albo sam
-              plik sheet001.htm z folderu „_pliki”.
-            </p>
-          ) : (
-            <p>
-              ✓ Wgrano: {uploaded.name} ({Math.round(uploaded.content.length / 1024)} kB),
-              ale nie udało się automatycznie rozpoznać tabeli pracowników
-              {parsed.debug ? ` (${parsed.debug})` : ''}. Wyślij ten plik do Puszka,
-              a dopasuje wyciąganie do jego formatu.
-            </p>
-          )}
-        </div>
-      )}
-      {parsed && parsed.employees.length > 0 && (
-        <div className="grafik-extract">
-          <p className="grafik-ok">
-            ✓ Rozpoznano {parsed.employees.length} pracowników
-            {parsed.dayColumns ? ` i ${parsed.dayColumns} dni` : ''} z pliku {uploaded?.name}.
+      <h2>⬇ Grafik NN — dane z bazy</h2>
+      {role === 'admin' ? (
+        <>
+          <p className="hint">
+            Jesteś zalogowany jako admin — tylko Ty możesz wgrać arkusz grafiku.
+            Otwórz stronę grafiku, zaloguj się, kliknij miesiąc przy NN, zapisz stronę
+            jako jeden plik (.mht) i wgraj go tutaj: wszystkie osoby i miesiące z pliku
+            zapiszą się do bazy, a zespół zobaczy je od razu, bez wgrywania czegokolwiek.
           </p>
-          <p className="hint">Wybierz, czyj plan chcesz zobaczyć:</p>
+          <div className="actions">
+            <a
+              className="primary grafik-open" href="https://grafik2.galluppolska.pl/"
+              target="_blank" rel="noreferrer"
+            >
+              Otwórz stronę grafiku
+            </a>
+            <label className="grafik-upload">
+              {saving ? 'Zapisuję do bazy…' : 'Wgraj arkusz do bazy'}
+              <input
+                type="file" accept=".html,.htm,.mht,.mhtml,.xls,.xlsx,.csv,.txt,*/*"
+                disabled={saving}
+                onChange={(e) => handleUpload(e.target.files?.[0])}
+              />
+            </label>
+          </div>
+          {uploadMsg && <p className="grafik-ok">{uploadMsg}</p>}
+        </>
+      ) : (
+        <p className="hint">
+          Grafik wgrywa do bazy admin — Ty tylko wybierasz miesiąc i osobę,
+          a dane pobierają się z bazy automatycznie.
+        </p>
+      )}
+
+      {loading && <p className="hint">Pobieram grafik z bazy…</p>}
+      {error && <p className="grafik-error">{error}</p>}
+      {!loading && months.length === 0 && (
+        <p className="hint">
+          Baza grafiku jest jeszcze pusta — admin musi wgrać pierwszy arkusz.
+        </p>
+      )}
+
+      {months.length > 0 && (
+        <div className="grafik-extract">
           <div className="grafik-creds">
+            <label>
+              Miesiąc (z bazy)
+              <select value={monthKey} onChange={(e) => setMonthKey(e.target.value)}>
+                {months.map((m) => (
+                  <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                    {MONTHS[m.month]} {m.year} ({m.employees} os.)
+                  </option>
+                ))}
+              </select>
+            </label>
             <label>
               Szukaj nazwiska
               <input
@@ -227,7 +368,7 @@ function GrafikDownload({
               Pracownik
               <select value={employee} onChange={(e) => setEmployee(e.target.value)}>
                 <option value="">— wybierz pracownika —</option>
-                {parsed.employees
+                {employees
                   .filter((e) =>
                     e.name.toLowerCase().includes(nameSearch.trim().toLowerCase()),
                   )
@@ -238,27 +379,12 @@ function GrafikDownload({
                   ))}
               </select>
             </label>
-            <label>
-              Miesiąc
-              <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
-                {MONTHS.map((name, i) => (
-                  <option key={name} value={i}>{name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Rok
-              <input
-                type="number" value={year}
-                onChange={(e) => setYear(Number(e.target.value) || today.getFullYear())}
-              />
-            </label>
           </div>
           {selected && (
             <ul className="schedule">
               {selected.shifts.map((s) => (
-                <li key={`${s.month ?? month}-${s.day}`}>
-                  <strong>{s.day} {MONTHS[s.month ?? month]}</strong>
+                <li key={s.day}>
+                  <strong>{s.day} {MONTHS[selMonth]}</strong>
                   <span>{s.start && s.end ? `${s.start}–${s.end}` : s.raw}</span>
                   {(s.planHours || s.doneHours) && (
                     <span className="hint">
@@ -270,14 +396,14 @@ function GrafikDownload({
             </ul>
           )}
           {selected && (
-          <div className="actions">
-            <button
-              type="button" className="primary" onClick={importShifts}
-              disabled={!timedShifts.length}
-            >
-              Wgraj zmiany do kalendarza ({timedShifts.length})
-            </button>
-          </div>
+            <div className="actions">
+              <button
+                type="button" className="primary" onClick={importShifts}
+                disabled={!timedShifts.length}
+              >
+                Wgraj zmiany do kalendarza ({timedShifts.length})
+              </button>
+            </div>
           )}
           {selected && timedShifts.length < selected.shifts.length && (
             <p className="hint">
@@ -293,21 +419,22 @@ function GrafikDownload({
   )
 }
 
-
-const SUPABASE_URL = 'https://cbbqjnvqzerajuilhfjp.supabase.co'
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNiYnFqbnZxemVyYWp1aWxoZmpwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzEyNjYsImV4cCI6MjExMjUwNzI2Nn0.QG13wuKlhm6yj19u3I8cZayGf5SRBHw8pr0jjs9Y7hY'
 const AUTH_KEY = 'e-konsultant-auth-v1'
 
-function isAuthed(): boolean {
+type Session = { token: string; role: string; until: number }
+
+function loadSession(): Session | null {
   try {
-    const until = Number(localStorage.getItem(AUTH_KEY) || 0)
-    return until > Date.now()
+    const raw = localStorage.getItem(AUTH_KEY)
+    if (!raw) return null
+    const s = JSON.parse(raw) as Session
+    return s.token && s.until > Date.now() ? s : null
   } catch {
-    return false
+    return null
   }
 }
 
-function LoginGate({ onSuccess }: { onSuccess: () => void }) {
+function LoginGate({ onSuccess }: { onSuccess: (s: Session) => void }) {
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -318,19 +445,18 @@ function LoginGate({ onSuccess }: { onSuccess: () => void }) {
     setBusy(true)
     setError('')
     try {
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verify_e_konsultant_login`, {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ p_login: login.trim(), p_password: password }),
-      })
-      const ok = r.ok ? await r.json() : false
-      if (ok === true) {
-        localStorage.setItem(AUTH_KEY, String(Date.now() + 30 * 24 * 60 * 60 * 1000))
-        onSuccess()
+      const result = await supabaseRpc<{ role: string; token: string } | null>(
+        'login_e_konsultant',
+        { p_login: login.trim(), p_password: password },
+      )
+      if (result?.token) {
+        const session: Session = {
+          token: result.token,
+          role: result.role,
+          until: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        }
+        localStorage.setItem(AUTH_KEY, JSON.stringify(session))
+        onSuccess(session)
       } else {
         setError('Nieprawidłowy login lub hasło.')
       }
@@ -373,19 +499,20 @@ function LoginGate({ onSuccess }: { onSuccess: () => void }) {
 }
 
 export default function App() {
-  const [authed, setAuthed] = useState(isAuthed)
-  if (!authed) return <LoginGate onSuccess={() => setAuthed(true)} />
+  const [session, setSession] = useState<Session | null>(loadSession)
+  if (!session) return <LoginGate onSuccess={setSession} />
   return (
     <MainApp
+      session={session}
       onLogout={() => {
         localStorage.removeItem(AUTH_KEY)
-        setAuthed(false)
+        setSession(null)
       }}
     />
   )
 }
 
-function MainApp({ onLogout }: { onLogout: () => void }) {
+function MainApp({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const today = useMemo(() => new Date(), [])
   const [entries, setEntries] = useState<Record<string, DayEntry>>(loadEntries)
   const [viewYear, setViewYear] = useState(today.getFullYear())
@@ -613,6 +740,8 @@ function MainApp({ onLogout }: { onLogout: () => void }) {
       </section>
 
       <GrafikDownload
+        token={session.token}
+        role={session.role}
         onImport={(imported) =>
           setEntries((prev) => {
             const next = { ...prev }
