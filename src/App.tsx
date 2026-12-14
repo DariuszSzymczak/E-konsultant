@@ -12,6 +12,7 @@ type DayEntry = {
 }
 
 const STORAGE_KEY = 'e-konsultant-entries-v1'
+const EMPLOYEE_KEY = 'e-konsultant-employee-v1'
 const SUPABASE_URL = 'https://cbbqjnvqzerajuilhfjp.supabase.co'
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNiYnFqbnZxemVyYWp1aWxoZmpwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzEyNjYsImV4cCI6MjExMjUwNzI2Nn0.QG13wuKlhm6yj19u3I8cZayGf5SRBHw8pr0jjs9Y7hY'
 const WEEKDAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd']
@@ -201,13 +202,20 @@ function GrafikDownload({
             doneHours: row.done_hours ?? undefined,
           })
         }
-        setEmployees(
-          [...byName.entries()]
-            .map(([name, shifts]) => ({ name, shifts: shifts.sort((a, b) => a.day - b.day) }))
-            .sort((a, b) => a.name.localeCompare(b.name, 'pl')),
-        )
-        setEmployee('')
-        setNameSearch('')
+        const list = [...byName.entries()]
+          .map(([name, shifts]) => ({ name, shifts: shifts.sort((a, b) => a.day - b.day) }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+        setEmployees(list)
+        // Pamiętaj ostatnio wybraną osobę na tym urządzeniu: po powrocie
+        // i przy zmianie miesiąca jej plan pokazuje się od razu, bez szukania.
+        const remembered = localStorage.getItem(EMPLOYEE_KEY) ?? ''
+        if (remembered && list.some((e) => e.name === remembered)) {
+          setEmployee(remembered)
+          setNameSearch(remembered)
+        } else {
+          setEmployee('')
+          setNameSearch('')
+        }
         setImported(null)
       })
       .catch(() => {
@@ -284,6 +292,7 @@ function GrafikDownload({
   })
 
   function chooseEmployee(name: string) {
+    localStorage.setItem(EMPLOYEE_KEY, name)
     setEmployee(name)
     setNameSearch(name)
     setListOpen(false)
