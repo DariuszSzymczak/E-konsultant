@@ -144,6 +144,8 @@ function GrafikDownload({
   const [imported, setImported] = useState<string | null>(null)
   const [uploadMsg, setUploadMsg] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [printOpen, setPrintOpen] = useState(false)
+  const [printMode, setPrintMode] = useState<'list' | 'calendar' | null>(null)
 
   const [selYear, selMonth] = monthKey
     ? monthKey.split('-').map(Number)
@@ -326,6 +328,29 @@ function GrafikDownload({
     )
   }
 
+  function doPrint(mode: 'list' | 'calendar') {
+    setPrintMode(mode)
+    setPrintOpen(false)
+    window.setTimeout(() => window.print(), 80)
+  }
+
+  const printWeeks = (() => {
+    const first = new Date(selYear, selMonth, 1)
+    const start = mondayOf(first)
+    const shiftByDay = new Map((selected?.shifts ?? []).map((s) => [s.day, s]))
+    const cells = Array.from({ length: 42 }, (_, i) => {
+      const date = addDays(start, i)
+      return {
+        date,
+        inMonth: date.getMonth() === selMonth,
+        shift: date.getMonth() === selMonth ? shiftByDay.get(date.getDate()) : undefined,
+      }
+    })
+    // utnij ostatni tydzień, jeśli cały jest z następnego miesiąca
+    const weeks = Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7))
+    return weeks.filter((week) => week.some((c) => c.inMonth))
+  })()
+
   return (
     <section className="card grafik">
       <h2>⬇ Grafik NN — dane z bazy</h2>
@@ -463,6 +488,12 @@ function GrafikDownload({
               >
                 Wgraj zmiany do kalendarza ({timedShifts.length})
               </button>
+              <button
+                type="button" className="print-button"
+                onClick={() => setPrintOpen(true)}
+              >
+                🖨 Wydrukuj grafik
+              </button>
             </div>
           )}
           {selected && timedShifts.length < selected.shifts.length && (
@@ -473,6 +504,77 @@ function GrafikDownload({
             </p>
           )}
           {imported && <p className="grafik-ok">✓ {imported}</p>}
+          {printOpen && selected && (
+            <div className="print-overlay" onClick={() => setPrintOpen(false)}>
+              <div className="print-box" onClick={(e) => e.stopPropagation()}>
+                <h3>Wydrukuj grafik</h3>
+                <p className="hint">
+                  {selected.name} — {MONTHS[selMonth]} {selYear}. Wybierz formę wydruku:
+                </p>
+                <button type="button" className="primary" onClick={() => doPrint('list')}>
+                  Wydrukuj jako listę
+                </button>
+                <button type="button" className="primary" onClick={() => doPrint('calendar')}>
+                  Wydrukuj jako kalendarz
+                </button>
+                <button type="button" className="print-cancel" onClick={() => setPrintOpen(false)}>
+                  Anuluj
+                </button>
+              </div>
+            </div>
+          )}
+
+          {selected && printMode && (
+            <div className="print-sheet">
+              <h1>E-Konsultant — grafik</h1>
+              <p className="print-subtitle">
+                {selected.name} · {MONTHS[selMonth]} {selYear}
+              </p>
+              {printMode === 'list' ? (
+                <ul className="print-list">
+                  {selected.shifts.map((s) => (
+                    <li key={s.day}>
+                      <strong>
+                        {new Date(selYear, selMonth, s.day).toLocaleDateString('pl-PL', {
+                          weekday: 'short', day: 'numeric', month: 'short',
+                        })}
+                      </strong>
+                      <span>{s.start && s.end ? `${s.start}–${s.end}` : s.raw}</span>
+                      {(s.planHours || s.doneHours) && (
+                        <span className="print-plan">
+                          plan {s.planHours || '—'} h · wyk. {s.doneHours || '—'} h
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <table className="print-calendar">
+                  <thead>
+                    <tr>{WEEKDAYS.map((d) => <th key={d}>{d}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {printWeeks.map((week, wi) => (
+                      <tr key={wi}>
+                        {week.map((cell, ci) => (
+                          <td key={ci} className={cell.inMonth ? '' : 'outside'}>
+                            <span className="print-day">{cell.date.getDate()}</span>
+                            {cell.shift && (
+                              <span className="print-shift">
+                                {cell.shift.start && cell.shift.end
+                                  ? `${cell.shift.start}–${cell.shift.end}`
+                                  : cell.shift.raw}
+                              </span>
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>
