@@ -333,8 +333,9 @@ body {
     border: .3mm solid #bbb; background: #f3ead2;
   }
   .print-calendar td {
-    border: .3mm solid #bbb; height: 19mm; vertical-align: top; padding: 1.6mm;
+    border: .3mm solid #bbb; height: 15mm; vertical-align: top; padding: 1.4mm;
   }
+  .print-sheet .print-list { margin-top: 6mm; }
   .print-calendar td.outside { background: #f4f4f4; color: #aaa; }
   .print-day { display: block; font-weight: 800; font-size: 12pt; }
   .print-shift { display: block; margin-top: 1.5mm; font-size: 10pt; font-weight: 600; }
