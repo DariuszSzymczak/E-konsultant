@@ -531,11 +531,6 @@ function GrafikDownload({
                         })}
                       </strong>
                       <span>{s.start && s.end ? `${s.start}–${s.end}` : s.raw}</span>
-                      {(s.planHours || s.doneHours) && (
-                        <span className="print-plan">
-                          plan {s.planHours || '—'} h · wyk. {s.doneHours || '—'} h
-                        </span>
-                      )}
                     </li>
                   ))}
                 </ul>
