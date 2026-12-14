@@ -293,7 +293,99 @@ function GrafikDownload({
   )
 }
 
+
+const SUPABASE_URL = 'https://cbbqjnvqzerajuilhfjp.supabase.co'
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNiYnFqbnZxemVyYWp1aWxoZmpwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzEyNjYsImV4cCI6MjExMjUwNzI2Nn0.QG13wuKlhm6yj19u3I8cZayGf5SRBHw8pr0jjs9Y7hY'
+const AUTH_KEY = 'e-konsultant-auth-v1'
+
+function isAuthed(): boolean {
+  try {
+    const until = Number(localStorage.getItem(AUTH_KEY) || 0)
+    return until > Date.now()
+  } catch {
+    return false
+  }
+}
+
+function LoginGate({ onSuccess }: { onSuccess: () => void }) {
+  const [login, setLogin] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verify_e_konsultant_login`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_login: login.trim(), p_password: password }),
+      })
+      const ok = r.ok ? await r.json() : false
+      if (ok === true) {
+        localStorage.setItem(AUTH_KEY, String(Date.now() + 30 * 24 * 60 * 60 * 1000))
+        onSuccess()
+      } else {
+        setError('Nieprawidłowy login lub hasło.')
+      }
+    } catch {
+      setError('Nie udało się połączyć z bazą. Sprawdź internet i spróbuj ponownie.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <form className="card login-card" onSubmit={submit}>
+        <div className="logo-mark login-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 0 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg>
+        </div>
+        <h1>E-Konsultant</h1>
+        <p className="hint">Zaloguj się, aby zobaczyć grafik.</p>
+        <label>
+          Login
+          <input
+            type="text" value={login} autoComplete="username" autoFocus
+            onChange={(e) => setLogin(e.target.value)} required
+          />
+        </label>
+        <label>
+          Hasło
+          <input
+            type="password" value={password} autoComplete="current-password"
+            onChange={(e) => setPassword(e.target.value)} required
+          />
+        </label>
+        {error && <p className="grafik-error">{error}</p>}
+        <button type="submit" className="primary login-button" disabled={busy}>
+          {busy ? 'Sprawdzam…' : 'Zaloguj się'}
+        </button>
+      </form>
+    </main>
+  )
+}
+
 export default function App() {
+  const [authed, setAuthed] = useState(isAuthed)
+  if (!authed) return <LoginGate onSuccess={() => setAuthed(true)} />
+  return (
+    <MainApp
+      onLogout={() => {
+        localStorage.removeItem(AUTH_KEY)
+        setAuthed(false)
+      }}
+    />
+  )
+}
+
+function MainApp({ onLogout }: { onLogout: () => void }) {
   const today = useMemo(() => new Date(), [])
   const [entries, setEntries] = useState<Record<string, DayEntry>>(loadEntries)
   const [viewYear, setViewYear] = useState(today.getFullYear())
@@ -397,6 +489,7 @@ export default function App() {
           <h1>E-Konsultant</h1>
           <p>Grafik pracy, godziny i umówieni klienci — wszystko w jednym miejscu.</p>
         </div>
+        <button type="button" className="logout-button" onClick={onLogout}>Wyloguj</button>
       </header>
 
       <section className="summary">
