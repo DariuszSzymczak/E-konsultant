@@ -57,40 +57,45 @@ function loadEntries(): Record<string, DayEntry> {
 function BarChart({
   title,
   labels,
-  hours,
-  clients,
+  values,
+  highlightIndex,
 }: {
   title: string
   labels: string[]
-  hours: number[]
-  clients: number[]
+  values: number[]
+  highlightIndex?: number
 }) {
-  const max = Math.max(1, ...hours, ...clients)
+  const max = Math.max(1, ...values)
+  const ticks = [...new Set([max, Math.ceil((max * 2) / 3), Math.ceil(max / 3), 0])]
   return (
     <section className="card">
       <h2>{title}</h2>
-      <div className="legend">
-        <span><i className="dot hours" /> Godziny pracy</span>
-        <span><i className="dot clients" /> Umówieni klienci</span>
-      </div>
-      <div className="chart">
-        {labels.map((label, i) => (
-          <div className="chart-col" key={`${label}-${i}`}>
-            <div className="bars">
-              <div
-                className="bar hours"
-                style={{ height: `${(hours[i] / max) * 100}%` }}
-                title={`${label}: ${hours[i]} h`}
-              />
-              <div
-                className="bar clients"
-                style={{ height: `${(clients[i] / max) * 100}%` }}
-                title={`${label}: ${clients[i]} klientów`}
-              />
+      <div className="chart-wrap">
+        <span className="chart-y-title">umówione spotkania</span>
+        <div className="chart-y-axis" aria-hidden="true">
+          {ticks.map((tick) => (
+            <span key={tick} style={{ bottom: `${(tick / max) * 100}%` }}>
+              {tick}
+            </span>
+          ))}
+        </div>
+        <div className="chart">
+          {labels.map((label, i) => (
+            <div className="chart-col" key={`${label}-${i}`}>
+              <div className="bars">
+                {values[i] > 0 && <span className="chart-value">{values[i]}</span>}
+                <div
+                  className={`bar meetings${i === highlightIndex ? ' today' : ''}`}
+                  style={{ height: `${(values[i] / max) * 100}%` }}
+                  title={`${label}: ${values[i]} umówionych spotkań`}
+                />
+              </div>
+              <span className={`chart-label${i === highlightIndex ? ' today' : ''}`}>
+                {label}
+              </span>
             </div>
-            <span className="chart-label">{label}</span>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </section>
   )
@@ -697,6 +702,11 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
     return Array.from({ length: 7 }, (_, i) => addDays(monday, i))
   }, [selected])
 
+  const currentWeekDays = useMemo(() => {
+    const monday = mondayOf(today)
+    return Array.from({ length: 6 }, (_, i) => addDays(monday, i))
+  }, [today])
+
   const monthDays = useMemo(() => {
     const count = new Date(viewYear, viewMonth + 1, 0).getDate()
     return Array.from({ length: count }, (_, i) => new Date(viewYear, viewMonth, i + 1))
@@ -913,17 +923,21 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
       />
 
       <BarChart
-        title="Wykres tygodniowy"
-        labels={weekDays.map((d, i) => `${WEEKDAYS[i]} ${d.getDate()}`)}
-        hours={weekDays.map((d) => entries[toKey(d)]?.hours || 0)}
-        clients={weekDays.map((d) => entries[toKey(d)]?.clients || 0)}
+        title="Wykres tygodniowy — umówione spotkania"
+        labels={currentWeekDays.map((d, i) => `${WEEKDAYS[i]} ${d.getDate()}`)}
+        values={currentWeekDays.map((d) => entries[toKey(d)]?.clients || 0)}
+        highlightIndex={currentWeekDays.findIndex((d) => toKey(d) === toKey(today))}
       />
 
       <BarChart
-        title={`Wykres miesięczny — ${MONTHS[viewMonth]} ${viewYear}`}
+        title={`Wykres miesięczny — umówione spotkania, ${MONTHS[viewMonth]} ${viewYear}`}
         labels={monthDays.map((d) => String(d.getDate()))}
-        hours={monthDays.map((d) => entries[toKey(d)]?.hours || 0)}
-        clients={monthDays.map((d) => entries[toKey(d)]?.clients || 0)}
+        values={monthDays.map((d) => entries[toKey(d)]?.clients || 0)}
+        highlightIndex={
+          viewYear === today.getFullYear() && viewMonth === today.getMonth()
+            ? today.getDate() - 1
+            : undefined
+        }
       />
     </main>
   )

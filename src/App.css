@@ -355,3 +355,31 @@ body {
   .print-day { display: block; font-weight: 800; font-size: 12pt; }
   .print-shift { display: block; margin-top: 1.5mm; font-size: 10pt; font-weight: 600; }
 }
+
+/* Wykresy spotkań: oś Y = liczba umówionych spotkań, oś X = dni */
+.chart-wrap { display: flex; gap: 8px; align-items: stretch; }
+.chart-y-title {
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  font-size: 11px; color: var(--muted); text-align: center; letter-spacing: .4px;
+}
+.chart-y-axis { position: relative; flex: 0 0 26px; margin-bottom: 24px; }
+.chart-y-axis span {
+  position: absolute; right: 0; transform: translateY(50%);
+  font-size: 11px; font-weight: 600; color: var(--muted);
+}
+.chart-wrap .chart { flex: 1; min-width: 0; }
+.chart .bars { position: relative; flex-direction: column; align-items: center; justify-content: flex-end; }
+.chart-value { font-size: 11px; font-weight: 800; color: #ffd34d; margin-bottom: 3px; line-height: 1; }
+.bar.meetings {
+  width: 62%; max-width: 44px;
+  background: linear-gradient(180deg, #ffd34d, #ffc302 55%, #c79400);
+  box-shadow: 0 0 14px rgba(255, 195, 2, .25);
+}
+.bar.meetings.today { outline: 2px solid #fff3c4; outline-offset: 1px; }
+.chart-label.today { color: #ffd34d; font-weight: 800; }
+@media (max-width: 820px) {
+  .chart-y-axis { flex-basis: 20px; }
+  .chart-y-title { font-size: 10px; }
+  .chart-value { font-size: 9px; }
+  .bar.meetings { width: 72%; }
+}
