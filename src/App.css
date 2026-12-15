@@ -169,6 +169,12 @@ body {
 }
 .grafik-upload input { display: none; }
 .grafik-extract { margin-top: 16px; }
+.today-strip {
+  display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0;
+  padding: 12px 16px; border: 1px solid rgba(255, 195, 2, .45);
+  border-radius: 14px; background: rgba(255, 195, 2, .08);
+}
+.today-strip strong { color: var(--gold); }
 .grafik-extract .schedule { margin-bottom: 14px; max-height: 420px; overflow: auto; }
 .actions button:disabled { opacity: .5; cursor: not-allowed; }
 

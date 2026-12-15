@@ -301,6 +301,16 @@ function GrafikDownload({
 
   const selected = employees.find((e) => e.name === employee)
   const timedShifts = selected?.shifts.filter((s) => s.start && s.end) ?? []
+  const isCurrentMonth =
+    selYear === today.getFullYear() && selMonth === today.getMonth()
+  const todayShift = isCurrentMonth
+    ? selected?.shifts.find((s) => s.day === today.getDate())
+    : undefined
+  const nextShift = isCurrentMonth
+    ? selected?.shifts.find((s) => s.day > today.getDate() && s.start && s.end)
+    : undefined
+  const shiftLabel = (s: DbShift | undefined) =>
+    s ? (s.start && s.end ? `${s.start.replace(':00', '')}–${s.end.replace(':00', '')}` : s.raw) : 'brak zmiany'
 
   function importShifts() {
     if (!selected) return
@@ -458,6 +468,21 @@ function GrafikDownload({
               )}
             </div>
           </div>
+          {selected && isCurrentMonth && (
+            <div className="today-strip">
+              <span>
+                <strong>Dziś</strong> {shiftLabel(todayShift)}
+              </span>
+              {nextShift && (
+                <span>
+                  <strong>
+                    Następna: {nextShift.day} {MONTHS[selMonth]}
+                  </strong>{' '}
+                  {shiftLabel(nextShift)}
+                </span>
+              )}
+            </div>
+          )}
           {selected && (
             <ul className="schedule">
               {selected.shifts.map((s) => (
