@@ -4,14 +4,10 @@ import { decodeGrafikFile, parseGrafik } from './grafikParser'
 
 type DayEntry = {
   date: string // YYYY-MM-DD
-  shiftStart: string
-  shiftEnd: string
   hours: number
   clients: number
-  note: string
 }
 
-const STORAGE_KEY = 'e-konsultant-entries-v1'
 const EMPLOYEE_KEY = 'e-konsultant-employee-v1'
 const SUPABASE_URL = 'https://cbbqjnvqzerajuilhfjp.supabase.co'
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNiYnFqbnZxemVyYWp1aWxoZmpwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzEyNjYsImV4cCI6MjExMjUwNzI2Nn0.QG13wuKlhm6yj19u3I8cZayGf5SRBHw8pr0jjs9Y7hY'
@@ -44,14 +40,6 @@ function mondayOf(d: Date): Date {
   const dow = (copy.getDay() + 6) % 7 // poniedziałek = 0
   copy.setDate(copy.getDate() - dow)
   return copy
-}
-
-function loadEntries(): Record<string, DayEntry> {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')
-  } catch {
-    return {}
-  }
 }
 
 function BarChart({
@@ -129,10 +117,12 @@ async function supabaseRpc<T>(name: string, body: Record<string, unknown>): Prom
 
 function GrafikDownload({
   onImport,
+  onEmployeeChange,
   token,
   role,
 }: {
-  onImport: (entries: DayEntry[]) => void
+  onImport: (entries: DayEntry[]) => Promise<void>
+  onEmployeeChange: (name: string) => void
   token: string
   role: string
 }) {
@@ -296,6 +286,11 @@ function GrafikDownload({
     return query.split(/\s+/).every((part) => name.includes(part))
   })
 
+  useEffect(() => {
+    onEmployeeChange(employee)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employee])
+
   function chooseEmployee(name: string) {
     localStorage.setItem(EMPLOYEE_KEY, name)
     setEmployee(name)
@@ -317,7 +312,7 @@ function GrafikDownload({
   const shiftLabel = (s: DbShift | undefined) =>
     s ? (s.start && s.end ? `${s.start.replace(':00', '')}–${s.end.replace(':00', '')}` : s.raw) : 'brak zmiany'
 
-  function importShifts() {
+  async function importShifts() {
     if (!selected) return
     const entries: DayEntry[] = timedShifts.map((s) => {
       const date = `${selYear}-${String(selMonth + 1).padStart(2, '0')}-${String(s.day).padStart(2, '0')}`
@@ -325,20 +320,17 @@ function GrafikDownload({
       const [eh, em] = s.end!.split(':').map(Number)
       let hours = eh + em / 60 - (sh + sm / 60)
       if (hours < 0) hours += 24
-      return {
-        date,
-        shiftStart: s.start!,
-        shiftEnd: s.end!,
-        hours: Math.round(hours * 100) / 100,
-        clients: 0,
-        note: 'Grafik NN',
-      }
+      return { date, hours: Math.round(hours * 100) / 100, clients: 0 }
     })
-    onImport(entries)
-    setImported(
-      `Wgrano ${entries.length} zmian: ${selected.name}, ${MONTHS[selMonth]} ${selYear}. ` +
-        'Zobaczysz je w kalendarzu i w sekcji „Mój grafik”.',
-    )
+    try {
+      await onImport(entries)
+      setImported(
+        `Wgrano godziny z grafiku do bazy: ${entries.length} dni, ${selected.name}, ` +
+          `${MONTHS[selMonth]} ${selYear}. Spotkania wpisane wcześniej zostały zachowane.`,
+      )
+    } catch {
+      setImported('Nie udało się zapisać godzin w bazie. Spróbuj ponownie.')
+    }
   }
 
 
@@ -506,10 +498,10 @@ function GrafikDownload({
           {selected && (
             <div className="actions">
               <button
-                type="button" className="primary" onClick={importShifts}
+                type="button" className="primary" onClick={() => void importShifts()}
                 disabled={!timedShifts.length}
               >
-                Wgraj zmiany do kalendarza ({timedShifts.length})
+                Wgraj godziny z grafiku do bazy ({timedShifts.length})
               </button>
               <button
                 type="button" className="print-button"
@@ -667,28 +659,54 @@ export default function App() {
 
 function MainApp({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const today = useMemo(() => new Date(), [])
-  const [entries, setEntries] = useState<Record<string, DayEntry>>(loadEntries)
+  const [employee, setEmployee] = useState('')
+  const [entries, setEntries] = useState<Record<string, DayEntry>>({})
+  const [statsLoading, setStatsLoading] = useState(false)
   const [viewYear, setViewYear] = useState(today.getFullYear())
   const [viewMonth, setViewMonth] = useState(today.getMonth())
   const [selected, setSelected] = useState<string>(toKey(today))
 
-  const [shiftStart, setShiftStart] = useState('')
-  const [shiftEnd, setShiftEnd] = useState('')
   const [hours, setHours] = useState('')
   const [clients, setClients] = useState('')
-  const [note, setNote] = useState('')
+  const [saveMsg, setSaveMsg] = useState('')
+  const [saving, setSaving] = useState(false)
 
+  // Statystyki wybranej osoby z bazy — dostępne z dowolnego komputera
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
-  }, [entries])
+    if (!employee) {
+      setEntries({})
+      return
+    }
+    let cancelled = false
+    setStatsLoading(true)
+    supabaseRpc<{ day: string; meetings: number; hours: number }[]>('get_e_konsultant_stats', {
+      p_token: session.token,
+      p_employee: employee,
+    })
+      .then((rows) => {
+        if (cancelled) return
+        const map: Record<string, DayEntry> = {}
+        for (const row of rows ?? []) {
+          map[row.day] = { date: row.day, hours: Number(row.hours) || 0, clients: Number(row.meetings) || 0 }
+        }
+        setEntries(map)
+      })
+      .catch(() => {
+        if (!cancelled) setSaveMsg('Nie udało się pobrać statystyk z bazy.')
+      })
+      .finally(() => {
+        if (!cancelled) setStatsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [employee, session.token])
 
   useEffect(() => {
     const entry = entries[selected]
-    setShiftStart(entry?.shiftStart ?? '')
-    setShiftEnd(entry?.shiftEnd ?? '')
     setHours(entry ? String(entry.hours || '') : '')
     setClients(entry ? String(entry.clients || '') : '')
-    setNote(entry?.note ?? '')
+    setSaveMsg('')
   }, [selected, entries])
 
   const calendarDays = useMemo(() => {
@@ -728,13 +746,6 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
   const monthSum = sum(monthDays)
   const perHour = monthSum.hours > 0 ? (monthSum.clients / monthSum.hours).toFixed(2) : '0'
 
-  const upcoming = useMemo(() => {
-    const todayKey = toKey(today)
-    return Object.values(entries)
-      .filter((e) => e.date >= todayKey && (e.shiftStart || e.shiftEnd))
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(0, 14)
-  }, [entries, today])
 
   function changeMonth(delta: number) {
     const next = new Date(viewYear, viewMonth + delta, 1)
@@ -742,23 +753,84 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
     setViewMonth(next.getMonth())
   }
 
-  function saveDay() {
+  async function saveDay() {
+    if (!employee) {
+      setSaveMsg('Najpierw wybierz imię i nazwisko w sekcji grafiku poniżej.')
+      return
+    }
     const entry: DayEntry = {
       date: selected,
-      shiftStart,
-      shiftEnd,
-      hours: Number(hours) || 0,
-      clients: Number(clients) || 0,
-      note: note.trim(),
+      hours: Math.max(0, Number(hours.replace(',', '.')) || 0),
+      clients: Math.max(0, Math.round(Number(clients) || 0)),
     }
-    setEntries((prev) => ({ ...prev, [selected]: entry }))
+    setSaving(true)
+    try {
+      const ok = await supabaseRpc<boolean>('save_e_konsultant_stat', {
+        p_token: session.token,
+        p_employee: employee,
+        p_day: entry.date,
+        p_meetings: entry.clients,
+        p_hours: entry.hours,
+      })
+      if (!ok) throw new Error('save rejected')
+      setEntries((prev) => {
+        const next = { ...prev }
+        if (entry.hours === 0 && entry.clients === 0) delete next[entry.date]
+        else next[entry.date] = entry
+        return next
+      })
+      setSaveMsg(`Zapisano w bazie ✓ ${employee}, ${entry.clients} spotkań, ${entry.hours} h.`)
+    } catch {
+      setSaveMsg('Nie udało się zapisać w bazie. Spróbuj ponownie.')
+    } finally {
+      setSaving(false)
+    }
   }
 
-  function deleteDay() {
+  async function deleteDay() {
+    setHours('')
+    setClients('')
+    if (!employee) return
+    setSaving(true)
+    try {
+      await supabaseRpc<boolean>('save_e_konsultant_stat', {
+        p_token: session.token,
+        p_employee: employee,
+        p_day: selected,
+        p_meetings: 0,
+        p_hours: 0,
+      })
+      setEntries((prev) => {
+        const copy = { ...prev }
+        delete copy[selected]
+        return copy
+      })
+      setSaveMsg('Usunięto wpis z bazy.')
+    } catch {
+      setSaveMsg('Nie udało się usunąć wpisu z bazy.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function importToDb(imported: DayEntry[]) {
+    if (!employee) throw new Error('no employee')
+    const merged = imported.map((entry) => {
+      const existing = entries[entry.date]
+      return existing
+        ? { ...entry, clients: existing.clients, hours: existing.hours || entry.hours }
+        : entry
+    })
+    const count = await supabaseRpc<number>('save_e_konsultant_stats_bulk', {
+      p_token: session.token,
+      p_employee: employee,
+      p_rows: merged.map((e) => ({ day: e.date, meetings: e.clients, hours: e.hours })),
+    })
+    if (!count) throw new Error('bulk save rejected')
     setEntries((prev) => {
-      const copy = { ...prev }
-      delete copy[selected]
-      return copy
+      const next = { ...prev }
+      for (const entry of merged) next[entry.date] = entry
+      return next
     })
   }
 
@@ -772,7 +844,7 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
         </div>
         <div>
           <h1>E-Konsultant</h1>
-          <p>Grafik pracy, godziny i umówieni klienci — wszystko w jednym miejscu.</p>
+          <p>Grafik pracy, godziny i umówione spotkania — wszystko w jednym miejscu.</p>
         </div>
         <button type="button" className="logout-button" onClick={onLogout}>Wyloguj</button>
       </header>
@@ -781,16 +853,16 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
         <div className="card stat stat-blue">
           <span className="stat-icon">◷</span>
           <span>Tydzień</span>
-          <strong>{weekSum.hours} h · {weekSum.clients} klientów</strong>
+          <strong>{weekSum.hours} h · {weekSum.clients} spotkań</strong>
         </div>
         <div className="card stat stat-green">
           <span className="stat-icon">▦</span>
           <span>Miesiąc ({MONTHS[viewMonth]})</span>
-          <strong>{monthSum.hours} h · {monthSum.clients} klientów</strong>
+          <strong>{monthSum.hours} h · {monthSum.clients} spotkań</strong>
         </div>
         <div className="card stat stat-violet">
           <span className="stat-icon">↗</span>
-          <span>Klienci / godzina (miesiąc)</span>
+          <span>Spotkania / godzina (miesiąc)</span>
           <strong>{perHour}</strong>
         </div>
       </section>
@@ -818,19 +890,11 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
               return (
                 <button type="button" key={key} className={classes} onClick={() => setSelected(key)}>
                   <span className="day-number">{day.getDate()}</span>
-                  {entry?.shiftStart && (
-                    <>
-                      <span className="day-shift">{entry.shiftStart}–{entry.shiftEnd || '?'}</span>
-                      <span className="day-shift-short">
-                        {entry.shiftStart.replace(':00', '')}–{(entry.shiftEnd || '?').replace(':00', '')}
-                      </span>
-                    </>
-                  )}
                   {entry && (entry.hours > 0 || entry.clients > 0) && (
-                    <span className="day-data">{entry.hours} h · {entry.clients} kl.</span>
+                    <span className="day-data">{entry.hours} h · {entry.clients} spotk.</span>
                   )}
                   {entry && entry.clients > 0 && (
-                    <span className="day-clients">{entry.clients} kl.</span>
+                    <span className="day-clients">{entry.clients} spotk.</span>
                   )}
                 </button>
               )
@@ -845,81 +909,42 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
             })}
           </h2>
           <label>
-            Zmiana od
-            <input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} />
-          </label>
-          <label>
-            Zmiana do
-            <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} />
-          </label>
-          <label>
-            Ile godzin robiłem/am
-            <input
-              type="number" min="0" step="0.25" inputMode="decimal"
-              value={hours} onChange={(e) => setHours(e.target.value)} placeholder="np. 8"
-            />
-          </label>
-          <label>
-            Ilu klientów umówiłem/am
+            Ilość umówionych spotkań
             <input
               type="number" min="0" step="1" inputMode="numeric"
               value={clients} onChange={(e) => setClients(e.target.value)} placeholder="np. 12"
             />
           </label>
           <label>
-            Notatka
+            Ilość przepracowanych godzin
             <input
-              type="text" value={note} onChange={(e) => setNote(e.target.value)}
-              placeholder="opcjonalnie"
+              type="number" min="0" step="0.25" inputMode="decimal"
+              value={hours} onChange={(e) => setHours(e.target.value)} placeholder="np. 8"
             />
           </label>
           <div className="actions">
-            <button type="button" className="primary" onClick={saveDay}>Zapisz dzień</button>
-            <button type="button" className="danger" onClick={deleteDay}>Usuń wpis</button>
+            <button type="button" className="primary" disabled={saving} onClick={() => void saveDay()}>
+              {saving ? 'Zapisuję…' : 'Zapisz'}
+            </button>
+            <button type="button" className="danger" disabled={saving} onClick={() => void deleteDay()}>
+              Usuń wpis
+            </button>
           </div>
-          <p className="hint">Dane zapisują się lokalnie w tej przeglądarce.</p>
+          <p className="hint">
+            {employee
+              ? `Statystyki osoby: ${employee}${statsLoading ? ' — pobieram z bazy…' : ''}. Zapis trafia do bazy, więc zobaczysz je z dowolnego komputera po wybraniu tego imienia i nazwiska.`
+              : 'Wybierz imię i nazwisko w sekcji grafiku poniżej — statystyki zapiszą się w bazie dla tej osoby.'}
+          </p>
+          {saveMsg && <p className="grafik-ok">{saveMsg}</p>}
         </section>
       </div>
 
-      <section className="card">
-        <h2>Mój grafik — najbliższe zmiany</h2>
-        {upcoming.length === 0 ? (
-          <p className="hint">
-            Brak wpisanych zmian. Kliknij dzień w kalendarzu i wpisz godziny zmiany
-            (np. 8:00–16:00), a pojawi się tutaj.
-          </p>
-        ) : (
-          <ul className="schedule">
-            {upcoming.map((e) => (
-              <li key={e.date}>
-                <strong>
-                  {parseKey(e.date).toLocaleDateString('pl-PL', {
-                    weekday: 'short', day: 'numeric', month: 'short',
-                  })}
-                </strong>
-                <span>{e.shiftStart}–{e.shiftEnd || '?'}</span>
-                {e.note && <span className="hint">{e.note}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       <GrafikDownload
         token={session.token}
         role={session.role}
-        onImport={(imported) =>
-          setEntries((prev) => {
-            const next = { ...prev }
-            for (const entry of imported) {
-              const existing = next[entry.date]
-              next[entry.date] = existing
-                ? { ...entry, clients: existing.clients, note: existing.note || entry.note, hours: existing.hours || entry.hours }
-                : entry
-            }
-            return next
-          })
-        }
+        onEmployeeChange={setEmployee}
+        onImport={importToDb}
       />
 
       <BarChart
