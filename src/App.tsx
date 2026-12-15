@@ -42,7 +42,7 @@ function mondayOf(d: Date): Date {
   return copy
 }
 
-function BarChart({
+function LineChart({
   title,
   labels,
   values,
@@ -55,6 +55,13 @@ function BarChart({
 }) {
   const max = Math.max(1, ...values)
   const ticks = [...new Set([max, Math.ceil((max * 2) / 3), Math.ceil(max / 3), 0])]
+  const W = 600
+  const H = 210
+  const top = 22
+  const bottom = 12
+  const x = (i: number) => ((i + 0.5) / values.length) * W
+  const y = (v: number) => top + (1 - v / max) * (H - top - bottom)
+  const points = values.map((v, i) => `${x(i)},${y(v)}`).join(' ')
   return (
     <section className="card">
       <h2>{title}</h2>
@@ -62,27 +69,43 @@ function BarChart({
         <span className="chart-y-title">umówione spotkania</span>
         <div className="chart-y-axis" aria-hidden="true">
           {ticks.map((tick) => (
-            <span key={tick} style={{ bottom: `${(tick / max) * 100}%` }}>
+            <span key={tick} style={{ bottom: `calc(5.7% + ${(tick / max) * 83.8}%)` }}>
               {tick}
             </span>
           ))}
         </div>
-        <div className="chart">
-          {labels.map((label, i) => (
-            <div className="chart-col" key={`${label}-${i}`}>
-              <div className="bars">
-                {values[i] > 0 && <span className="chart-value">{values[i]}</span>}
-                <div
-                  className={`bar meetings${i === highlightIndex ? ' today' : ''}`}
-                  style={{ height: `${(values[i] / max) * 100}%` }}
-                  title={`${label}: ${values[i]} umówionych spotkań`}
-                />
-              </div>
-              <span className={`chart-label${i === highlightIndex ? ' today' : ''}`}>
+        <div className="line-chart">
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={title}>
+            {ticks.map((tick) => (
+              <line
+                key={tick} x1={0} x2={W} y1={y(tick)} y2={y(tick)}
+                className="chart-gridline"
+              />
+            ))}
+            <polyline points={points} className="chart-line" />
+            {values.map((v, i) => (
+              <g key={i}>
+                <circle
+                  cx={x(i)} cy={y(v)} r={i === highlightIndex ? 6 : 4}
+                  className={`chart-point${i === highlightIndex ? ' today' : ''}`}
+                >
+                  <title>{`${labels[i]}: ${v} umówionych spotkań`}</title>
+                </circle>
+                {v > 0 && (
+                  <text x={x(i)} y={y(v) - 10} textAnchor="middle" className="chart-point-value">
+                    {v}
+                  </text>
+                )}
+              </g>
+            ))}
+          </svg>
+          <div className="chart-x-labels">
+            {labels.map((label, i) => (
+              <span key={`${label}-${i}`} className={i === highlightIndex ? 'today' : ''}>
                 {label}
               </span>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     </section>
@@ -947,14 +970,14 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
         onImport={importToDb}
       />
 
-      <BarChart
+      <LineChart
         title="Wykres tygodniowy — umówione spotkania"
         labels={currentWeekDays.map((d, i) => `${WEEKDAYS[i]} ${d.getDate()}`)}
         values={currentWeekDays.map((d) => entries[toKey(d)]?.clients || 0)}
         highlightIndex={currentWeekDays.findIndex((d) => toKey(d) === toKey(today))}
       />
 
-      <BarChart
+      <LineChart
         title={`Wykres miesięczny — umówione spotkania, ${MONTHS[viewMonth]} ${viewYear}`}
         labels={monthDays.map((d) => String(d.getDate()))}
         values={monthDays.map((d) => entries[toKey(d)]?.clients || 0)}
