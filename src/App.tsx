@@ -170,9 +170,9 @@ async function supabaseRpc<T>(name: string, body: Record<string, unknown>): Prom
 }
 
 // Kotek chodzący po górnej krawędzi kafelki: chodzi, siada i śpi na zmianę.
-// Gdy kursor zbliży się do kotka, ten idzie normalnie w jego stronę, a gdy
-// znajdzie się blisko — siada przodem i żebrze o uwagę wielkimi oczami.
-// Gdy kursor oddali się poza zasięg, kotek wraca do swoich spraw.
+// Dopiero gdy kursor albo palec na telefonie znajdzie się blisko kotka, ten
+// siada przodem, żebrze o uwagę wielkimi oczami i podąża za nim z bliska.
+// Inaczej kotek chodzi swoimi drogami i nie idzie w stronę dalekiego kursora.
 function TileCat() {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<'walk' | 'sit' | 'sleep'>('sleep')
@@ -201,7 +201,10 @@ function TileCat() {
     }
     const maxX = () => {
       const parent = wrapRef.current?.parentElement
-      return Math.max(0, (parent?.clientWidth ?? 600) - 230)
+      const catWidth = wrapRef.current?.clientWidth ?? 190
+      // Kotek startuje 12 px od lewej krawędzi kafelki (left: 12px w CSS),
+      // a na telefonie jest węższy, więc dojdzie bliżej prawej krawędzi.
+      return Math.max(0, (parent?.clientWidth ?? 600) - catWidth - 24)
     }
     moveTo(Math.max(0, maxX() - 40))
 
@@ -231,11 +234,13 @@ function TileCat() {
     }
     schedule(walk, 3500)
 
-    // Wykrywanie kursora w pobliżu kotka
+    // Wykrywanie kursora albo palca w pobliżu kotka. Zdarzenia pointer
+    // obejmują mysz na komputerze oraz dotknięcie i przeciąganie palcem
+    // na telefonie, więc kotek podąża też za palcem — ale tylko z bliska.
     let lastCheck = 0
-    const onMouseMove = (event: MouseEvent) => {
+    const onPointer = (event: PointerEvent) => {
       const now = performance.now()
-      if (now - lastCheck < 90) return
+      if (event.type !== 'pointerdown' && now - lastCheck < 90) return
       lastCheck = now
       const el = wrapRef.current
       const parent = el?.parentElement
@@ -248,11 +253,11 @@ function TileCat() {
       const parentRect = parent.getBoundingClientRect()
       const targetX = Math.min(
         Math.max(0, maxX()),
-        Math.max(0, event.clientX - parentRect.left - 95),
+        Math.max(0, event.clientX - parentRect.left - 12 - catRect.width / 2),
       )
 
       if (Math.abs(dx) < 150 && Math.abs(dy) < 300) {
-        // blisko kursora — żebrze o uwagę i podąża za nim z bliska
+        // blisko kursora/palca — żebrze o uwagę i podąża za nim z bliska
         if (modeRef.current !== 'beg') setModeBoth('beg')
         if (Math.abs(targetX - xRef.current) > 6) {
           setWalkMs(500)
@@ -263,12 +268,25 @@ function TileCat() {
       // poza bliskim zasięgiem kotek chodzi swoimi drogami
       if (modeRef.current !== 'cycle') setModeBoth('cycle')
     }
-    window.addEventListener('mousemove', onMouseMove, { passive: true })
+    const onPointerEnd = (event: PointerEvent) => {
+      // Po uniesieniu palca z ekranu kotek wraca do swoich spraw,
+      // zamiast żebrać w miejscu bez końca.
+      if (event.pointerType !== 'mouse' && modeRef.current !== 'cycle') {
+        setModeBoth('cycle')
+      }
+    }
+    window.addEventListener('pointermove', onPointer, { passive: true })
+    window.addEventListener('pointerdown', onPointer, { passive: true })
+    window.addEventListener('pointerup', onPointerEnd, { passive: true })
+    window.addEventListener('pointercancel', onPointerEnd, { passive: true })
 
     return () => {
       alive = false
       window.clearTimeout(timer)
-      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('pointermove', onPointer)
+      window.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('pointerup', onPointerEnd)
+      window.removeEventListener('pointercancel', onPointerEnd)
     }
   }, [])
 
