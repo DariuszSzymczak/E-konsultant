@@ -622,3 +622,23 @@ body {
 }
 .ratio-row .ratio { font-size: 19px; white-space: nowrap; }
 .day-ratio { display: block; font-size: 12px; margin-top: 2px; }
+
+/* Współczynnik w kalendarzu: ciemnoszary box na dole kafelki dnia */
+.day-ratio {
+  display: block;
+  margin: 4px -4px -4px;
+  padding: 3px 6px;
+  background: #2b2b30;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 8px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+.day.selected .day-ratio,
+.day.today .day-ratio {
+  background: #232327;
+  color: #ffffff;
+}
