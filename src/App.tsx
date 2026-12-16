@@ -342,6 +342,34 @@ function ClimbingCat() {
   )
 }
 
+
+// Przycisk instalacji PWA — pokazuje się, gdy przeglądarka pozwala zainstalować apkę.
+function InstallButton() {
+  const [promptEvent, setPromptEvent] = useState<Event | null>(null)
+  useEffect(() => {
+    const handler = (event: Event) => {
+      event.preventDefault()
+      setPromptEvent(event)
+    }
+    window.addEventListener('beforeinstallprompt', handler)
+    return () => window.removeEventListener('beforeinstallprompt', handler)
+  }, [])
+  if (!promptEvent) return null
+  return (
+    <button
+      type="button"
+      className="install-button"
+      onClick={async () => {
+        const e = promptEvent as Event & { prompt: () => Promise<void> }
+        await e.prompt()
+        setPromptEvent(null)
+      }}
+    >
+      📲 Zainstaluj aplikację
+    </button>
+  )
+}
+
 function GrafikDownload({
   onImport,
   onEmployeeChange,
@@ -1075,6 +1103,7 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
           <h1>E-Konsultant</h1>
           <p>Grafik pracy, godziny i umówione spotkania — wszystko w jednym miejscu.</p>
         </div>
+        <InstallButton />
         <button type="button" className="logout-button" onClick={onLogout}>Wyloguj</button>
       </header>
 

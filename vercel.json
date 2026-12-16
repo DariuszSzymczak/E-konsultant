@@ -1,1 +1,12 @@
-{"$schema": "https://openapi.vercel.sh/vercel.json", "buildCommand": "npm run build", "framework": "vite", "outputDirectory": "dist", "rewrites": [{"destination": "/index.html", "source": "/((?!api/).*)"}]}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/make-icons.mjs && npm run build",
+  "framework": "vite",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "destination": "/index.html",
+      "source": "/((?!api/).*)"
+    }
+  ]
+}

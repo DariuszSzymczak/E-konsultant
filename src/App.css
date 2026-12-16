@@ -582,3 +582,14 @@ body {
   0%, 100% { transform: scale(1) rotate(-8deg); opacity: .85; }
   50% { transform: scale(1.35) rotate(8deg); opacity: 1; }
 }
+
+/* Przycisk instalacji PWA */
+.install-button {
+  flex: 0 0 auto; cursor: pointer;
+  padding: 10px 16px; border-radius: 999px;
+  border: 1px solid rgba(255, 195, 2, .65);
+  background: linear-gradient(135deg, var(--gold-light, #ffd34d), var(--gold, #ffc302));
+  color: #141005; font-weight: 800; font-size: 14px;
+  box-shadow: 0 8px 20px rgba(255, 195, 2, .28);
+}
+.install-button:hover { filter: brightness(1.06); }
