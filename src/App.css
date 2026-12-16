@@ -551,3 +551,13 @@ body {
 
 /* Kotek wdrapujący się patrzy w stronę kafelki */
 .climbing-cat img { scale: -1 1; }
+
+/* Kotek zawsze dotyka ściany kafelki, niezależnie od rozdzielczości:
+   lewa krawędź treści = max(16px, 50vw - 534px) (kontener 1100px, padding 16px),
+   kotek przesunięty tak, by łapki chwytały krawędź */
+.climbing-cat {
+  left: calc(max(16px, 50vw - 534px) - 102px);
+}
+@media (max-width: 900px) {
+  .climbing-cat { display: none; }
+}
