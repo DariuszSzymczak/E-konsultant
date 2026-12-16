@@ -222,13 +222,8 @@ function TileCat() {
         Math.max(0, event.clientX - parentRect.left - 95),
       )
 
-      if (distance > 640) {
-        // kursor poza zasięgiem — kotek wraca do swoich czynności
-        if (modeRef.current !== 'cycle') setModeBoth('cycle')
-        return
-      }
       if (Math.abs(dx) < 150 && Math.abs(dy) < 300) {
-        // blisko kursora — żebrze o uwagę
+        // blisko kursora — żebrze o uwagę i podąża za nim z bliska
         if (modeRef.current !== 'beg') setModeBoth('beg')
         if (Math.abs(targetX - xRef.current) > 6) {
           setWalkMs(500)
@@ -236,14 +231,8 @@ function TileCat() {
         }
         return
       }
-      // kursor w zasięgu, ale jeszcze daleko — idzie normalnie w jego stronę
-      if (modeRef.current !== 'approach') setModeBoth('approach')
-      const moveDistance = Math.abs(targetX - xRef.current)
-      if (moveDistance > 10) {
-        setDir(targetX > xRef.current ? 1 : -1)
-        setWalkMs(Math.max(350, (moveDistance / 85) * 1000))
-        moveTo(targetX)
-      }
+      // poza bliskim zasięgiem kotek chodzi swoimi drogami
+      if (modeRef.current !== 'cycle') setModeBoth('cycle')
     }
     window.addEventListener('mousemove', onMouseMove, { passive: true })
 
