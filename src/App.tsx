@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { decodeGrafikFile, parseGrafik } from './grafikParser'
-import { iconWeek, iconMonth, iconMeetings, iconCat, iconCatWalk, iconCatSit, iconCatClimb, iconCatFall, iconLogo } from './statIcons';
+import { iconWeek, iconMonth, iconMeetings, iconCat, iconCatWalk, iconCatSit, iconCatClimb, iconCatFall, iconLogo, iconCatBeg } from './statIcons';
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -140,12 +140,22 @@ async function supabaseRpc<T>(name: string, body: Record<string, unknown>): Prom
 }
 
 // Kotek chodzący po górnej krawędzi kafelki: chodzi, siada i śpi na zmianę.
+// Gdy kafelka wjedzie na ekran, żebrze o uwagę: patrzy wielkimi oczami prosto
+// w ekran i podąża w poziomie za kursorem. Po odskrolowaniu wraca do swoich spraw.
 function TileCat() {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<'walk' | 'sit' | 'sleep'>('sleep')
+  const [begging, setBegging] = useState(false)
   const [x, setX] = useState(0)
   const [dir, setDir] = useState(1)
   const [walkMs, setWalkMs] = useState(0)
+  const beggingRef = useRef(false)
+  const xRef = useRef(0)
+
+  const moveTo = (target: number) => {
+    xRef.current = target
+    setX(target)
+  }
 
   useEffect(() => {
     let alive = true
@@ -158,50 +168,92 @@ function TileCat() {
       const parent = wrapRef.current?.parentElement
       return Math.max(0, (parent?.clientWidth ?? 600) - 230)
     }
-    let currentX = Math.max(0, maxX() - 40)
-    setX(currentX)
+    moveTo(Math.max(0, maxX() - 40))
 
     const sleep = () => {
+      if (beggingRef.current) { schedule(sleep, 1200); return }
       setPhase('sleep')
       schedule(() => (Math.random() < 0.6 ? sit() : walk()), rand(6000, 10000))
     }
     const sit = () => {
+      if (beggingRef.current) { schedule(sit, 1200); return }
       setPhase('sit')
       schedule(() => (Math.random() < 0.5 ? walk() : sleep()), rand(2800, 5200))
     }
     const walk = () => {
+      if (beggingRef.current) { schedule(walk, 1200); return }
       const target = rand(10, Math.max(20, maxX()))
-      const distance = Math.abs(target - currentX)
+      const distance = Math.abs(target - xRef.current)
       if (distance < 60) { sit(); return }
-      const duration = (distance / 46) * 1000 // ~46 px/s, spokojny spacer
-      setDir(target > currentX ? 1 : -1)
+      const duration = (distance / 46) * 1000
+      setDir(target > xRef.current ? 1 : -1)
       setWalkMs(duration)
       setPhase('walk')
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (!alive) return
-        currentX = target
-        setX(target)
+        if (alive && !beggingRef.current) moveTo(target)
       }))
       schedule(() => (Math.random() < 0.55 ? sit() : sleep()), duration + 150)
     }
     schedule(walk, 3500)
-    return () => { alive = false; window.clearTimeout(timer) }
+
+    // Żebranie o uwagę, gdy kotek jest widoczny na ekranie
+    const el = wrapRef.current
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries[0]?.isIntersecting ?? false
+        beggingRef.current = visible
+        setBegging(visible)
+      },
+      { threshold: 0.35 },
+    )
+    if (el) observer.observe(el)
+
+    const onMouseMove = (event: MouseEvent) => {
+      if (!beggingRef.current) return
+      const parent = wrapRef.current?.parentElement
+      if (!parent) return
+      const rect = parent.getBoundingClientRect()
+      const target = Math.min(
+        Math.max(0, maxX()),
+        Math.max(0, event.clientX - rect.left - 95),
+      )
+      if (Math.abs(target - xRef.current) > 4) moveTo(target)
+    }
+    window.addEventListener('mousemove', onMouseMove, { passive: true })
+
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+      observer.disconnect()
+      window.removeEventListener('mousemove', onMouseMove)
+    }
   }, [])
 
-  const src = phase === 'walk' ? iconCatWalk : phase === 'sit' ? iconCatSit : iconCat
+  const src = begging
+    ? iconCatBeg
+    : phase === 'walk'
+      ? iconCatWalk
+      : phase === 'sit'
+        ? iconCatSit
+        : iconCat
   return (
     <div
       ref={wrapRef}
-      className={`tile-cat tile-cat-${phase}`}
+      className={`tile-cat ${begging ? 'tile-cat-beg' : `tile-cat-${phase}`}`}
       style={{
         transform: `translateX(${x}px)`,
-        transition: phase === 'walk' ? `transform ${walkMs}ms linear` : 'none',
+        transition: begging
+          ? 'transform 650ms cubic-bezier(.3,.7,.4,1)'
+          : phase === 'walk'
+            ? `transform ${walkMs}ms linear`
+            : 'none',
       }}
       aria-hidden="true"
-      title="Neko patroluje grafik"
+      title={begging ? 'Neko żebrze o uwagę' : 'Neko patroluje grafik'}
     >
-      <img src={src} alt="" style={{ transform: `scaleX(${dir})` }} />
-      {phase === 'sleep' && (
+      <img src={src} alt="" style={{ transform: begging ? undefined : `scaleX(${dir})` }} />
+      {begging && <span className="beg-heart">♥</span>}
+      {!begging && phase === 'sleep' && (
         <>
           <span className="zzz zzz-1">z</span>
           <span className="zzz zzz-2">z</span>
