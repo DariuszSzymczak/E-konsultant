@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 import { decodeGrafikFile, parseGrafik } from './grafikParser'
-import { iconWeek, iconMonth, iconMeetings } from './statIcons';
+import { iconWeek, iconMonth, iconMeetings, iconCat } from './statIcons';
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -377,6 +377,12 @@ function GrafikDownload({
 
   return (
     <section className="card grafik">
+      <div className="sleeping-cat" aria-hidden="true" title="Neko śpi na grafiku">
+        <img src={iconCat} alt="" />
+        <span className="zzz zzz-1">z</span>
+        <span className="zzz zzz-2">z</span>
+        <span className="zzz zzz-3">Z</span>
+      </div>
       <h2>⬇ Grafik NN — dane z bazy</h2>
       {role === 'admin' ? (
         <>

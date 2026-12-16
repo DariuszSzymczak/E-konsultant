@@ -420,3 +420,47 @@ body {
 @media (max-width: 640px) {
   .stat-icon-img { width: 44px; height: 44px; border-radius: 12px; }
 }
+
+/* Śpiący kotek na kafelce grafiku */
+.grafik { position: relative; margin-top: 74px; overflow: visible; }
+.sleeping-cat {
+  position: absolute; top: -78px; right: 28px; width: 205px;
+  pointer-events: none; z-index: 3;
+  filter: drop-shadow(0 10px 14px rgba(0,0,0,.45));
+}
+.sleeping-cat img {
+  width: 100%; display: block;
+  transform-origin: 50% 92%;
+  animation: cat-breathe 3.6s ease-in-out infinite, cat-twitch 11s ease-in-out infinite;
+}
+@keyframes cat-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.012, 1.035); }
+}
+@keyframes cat-twitch {
+  0%, 88%, 100% { rotate: 0deg; }
+  90% { rotate: -1.6deg; }
+  92% { rotate: 1.2deg; }
+  94% { rotate: -0.8deg; }
+  96% { rotate: 0deg; }
+}
+.sleeping-cat .zzz {
+  position: absolute; left: 6px; top: 6px;
+  color: var(--gold, #ffc302); font-weight: 800; opacity: 0;
+  animation: zzz-float 4.8s ease-in-out infinite;
+}
+.sleeping-cat .zzz-1 { font-size: 15px; animation-delay: 0s; }
+.sleeping-cat .zzz-2 { font-size: 20px; animation-delay: 1.6s; }
+.sleeping-cat .zzz-3 { font-size: 27px; animation-delay: 3.2s; }
+@keyframes zzz-float {
+  0% { transform: translate(0, 0) rotate(-8deg); opacity: 0; }
+  25% { opacity: .95; }
+  100% { transform: translate(-26px, -52px) rotate(10deg); opacity: 0; }
+}
+@media (max-width: 640px) {
+  .grafik { margin-top: 56px; }
+  .sleeping-cat { width: 150px; top: -58px; right: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sleeping-cat img, .sleeping-cat .zzz { animation: none; }
+}
