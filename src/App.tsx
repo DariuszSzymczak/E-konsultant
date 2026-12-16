@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { decodeGrafikFile, parseGrafik } from './grafikParser'
-import { iconWeek, iconMonth, iconMeetings, iconCat, iconCatWalk, iconCatSit, iconCatClimb, iconCatFall } from './statIcons';
+import { iconWeek, iconMonth, iconMeetings, iconCat, iconCatWalk, iconCatSit, iconCatClimb, iconCatFall, iconLogo } from './statIcons';
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -778,7 +778,7 @@ function LoginGate({ onSuccess }: { onSuccess: (s: Session) => void }) {
     <main className="login-page">
       <form className="card login-card" onSubmit={submit}>
         <div className="logo-mark login-logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 0 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg>
+          <img src={iconLogo} alt="" className="logo-img" />
         </div>
         <h1>E-Konsultant</h1>
         <p className="hint">Zaloguj się, aby zobaczyć grafik.</p>
@@ -1003,7 +1003,7 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
       <ClimbingCat />
       <header className="header">
         <div className="logo-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 0 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg>
+          <img src={iconLogo} alt="" className="logo-img" />
         </div>
         <div>
           <h1>E-Konsultant</h1>

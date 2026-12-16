@@ -561,3 +561,7 @@ body {
 @media (max-width: 900px) {
   .climbing-cat { display: none; }
 }
+
+/* Nowe logo: kotek konsultant w słuchawkach */
+.logo-mark { overflow: hidden; padding: 0; }
+.logo-mark .logo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
