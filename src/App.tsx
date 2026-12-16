@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 import { decodeGrafikFile, parseGrafik } from './grafikParser'
+import { iconWeek, iconMonth, iconMeetings } from './statIcons';
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -874,17 +875,17 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
 
       <section className="summary">
         <div className="card stat stat-blue">
-          <span className="stat-icon">◷</span>
+          <img className="stat-icon-img" src={iconWeek} alt="" />
           <span>Tydzień</span>
           <strong>{weekSum.hours} h · {weekSum.clients} spotkań</strong>
         </div>
         <div className="card stat stat-green">
-          <span className="stat-icon">▦</span>
+          <img className="stat-icon-img" src={iconMonth} alt="" />
           <span>Miesiąc ({MONTHS[viewMonth]})</span>
           <strong>{monthSum.hours} h · {monthSum.clients} spotkań</strong>
         </div>
         <div className="card stat stat-violet">
-          <span className="stat-icon">↗</span>
+          <img className="stat-icon-img" src={iconMeetings} alt="" />
           <span>Spotkania / godzina (miesiąc)</span>
           <strong>{perHour}</strong>
         </div>

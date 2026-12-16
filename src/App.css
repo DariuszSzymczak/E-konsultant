@@ -409,3 +409,14 @@ body {
 }
 .chart-wrap .chart-y-axis { height: 210px; margin-bottom: 0; align-self: flex-start; }
 @media (max-width: 820px) { .chart-wrap .chart-y-axis { height: 170px; } }
+
+/* Ikonki anime w kafelkach statystyk */
+.stat-icon-img {
+  width: 56px; height: 56px; border-radius: 16px;
+  border: 2px solid rgba(255, 195, 2, .65);
+  box-shadow: 0 8px 20px rgba(255, 195, 2, .25);
+  margin-bottom: 10px; display: block; object-fit: cover;
+}
+@media (max-width: 640px) {
+  .stat-icon-img { width: 44px; height: 44px; border-radius: 12px; }
+}
