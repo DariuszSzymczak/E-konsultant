@@ -140,21 +140,26 @@ async function supabaseRpc<T>(name: string, body: Record<string, unknown>): Prom
 }
 
 // Kotek chodzący po górnej krawędzi kafelki: chodzi, siada i śpi na zmianę.
-// Gdy kafelka wjedzie na ekran, żebrze o uwagę: patrzy wielkimi oczami prosto
-// w ekran i podąża w poziomie za kursorem. Po odskrolowaniu wraca do swoich spraw.
+// Gdy kursor zbliży się do kotka, ten idzie normalnie w jego stronę, a gdy
+// znajdzie się blisko — siada przodem i żebrze o uwagę wielkimi oczami.
+// Gdy kursor oddali się poza zasięg, kotek wraca do swoich spraw.
 function TileCat() {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<'walk' | 'sit' | 'sleep'>('sleep')
-  const [begging, setBegging] = useState(false)
+  const [mode, setMode] = useState<'cycle' | 'approach' | 'beg'>('cycle')
   const [x, setX] = useState(0)
   const [dir, setDir] = useState(1)
   const [walkMs, setWalkMs] = useState(0)
-  const beggingRef = useRef(false)
+  const modeRef = useRef<'cycle' | 'approach' | 'beg'>('cycle')
   const xRef = useRef(0)
 
   const moveTo = (target: number) => {
     xRef.current = target
     setX(target)
+  }
+  const setModeBoth = (m: 'cycle' | 'approach' | 'beg') => {
+    modeRef.current = m
+    setMode(m)
   }
 
   useEffect(() => {
@@ -171,17 +176,17 @@ function TileCat() {
     moveTo(Math.max(0, maxX() - 40))
 
     const sleep = () => {
-      if (beggingRef.current) { schedule(sleep, 1200); return }
+      if (modeRef.current !== 'cycle') { schedule(sleep, 1000); return }
       setPhase('sleep')
       schedule(() => (Math.random() < 0.6 ? sit() : walk()), rand(6000, 10000))
     }
     const sit = () => {
-      if (beggingRef.current) { schedule(sit, 1200); return }
+      if (modeRef.current !== 'cycle') { schedule(sit, 1000); return }
       setPhase('sit')
       schedule(() => (Math.random() < 0.5 ? walk() : sleep()), rand(2800, 5200))
     }
     const walk = () => {
-      if (beggingRef.current) { schedule(walk, 1200); return }
+      if (modeRef.current !== 'cycle') { schedule(walk, 1000); return }
       const target = rand(10, Math.max(20, maxX()))
       const distance = Math.abs(target - xRef.current)
       if (distance < 60) { sit(); return }
@@ -190,48 +195,70 @@ function TileCat() {
       setWalkMs(duration)
       setPhase('walk')
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (alive && !beggingRef.current) moveTo(target)
+        if (alive && modeRef.current === 'cycle') moveTo(target)
       }))
       schedule(() => (Math.random() < 0.55 ? sit() : sleep()), duration + 150)
     }
     schedule(walk, 3500)
 
-    // Żebranie o uwagę, gdy kotek jest widoczny na ekranie
-    const el = wrapRef.current
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries[0]?.isIntersecting ?? false
-        beggingRef.current = visible
-        setBegging(visible)
-      },
-      { threshold: 0.35 },
-    )
-    if (el) observer.observe(el)
-
+    // Wykrywanie kursora w pobliżu kotka
+    let lastCheck = 0
     const onMouseMove = (event: MouseEvent) => {
-      if (!beggingRef.current) return
-      const parent = wrapRef.current?.parentElement
-      if (!parent) return
-      const rect = parent.getBoundingClientRect()
-      const target = Math.min(
+      const now = performance.now()
+      if (now - lastCheck < 90) return
+      lastCheck = now
+      const el = wrapRef.current
+      const parent = el?.parentElement
+      if (!el || !parent) return
+      const catRect = el.getBoundingClientRect()
+      const catCenterX = catRect.left + catRect.width / 2
+      const catCenterY = catRect.top + catRect.height / 2
+      const dx = event.clientX - catCenterX
+      const dy = event.clientY - catCenterY
+      const distance = Math.hypot(dx, dy)
+      const parentRect = parent.getBoundingClientRect()
+      const targetX = Math.min(
         Math.max(0, maxX()),
-        Math.max(0, event.clientX - rect.left - 95),
+        Math.max(0, event.clientX - parentRect.left - 95),
       )
-      if (Math.abs(target - xRef.current) > 4) moveTo(target)
+
+      if (distance > 640) {
+        // kursor poza zasięgiem — kotek wraca do swoich czynności
+        if (modeRef.current !== 'cycle') setModeBoth('cycle')
+        return
+      }
+      if (Math.abs(dx) < 150 && Math.abs(dy) < 300) {
+        // blisko kursora — żebrze o uwagę
+        if (modeRef.current !== 'beg') setModeBoth('beg')
+        if (Math.abs(targetX - xRef.current) > 6) {
+          setWalkMs(500)
+          moveTo(targetX)
+        }
+        return
+      }
+      // kursor w zasięgu, ale jeszcze daleko — idzie normalnie w jego stronę
+      if (modeRef.current !== 'approach') setModeBoth('approach')
+      const moveDistance = Math.abs(targetX - xRef.current)
+      if (moveDistance > 10) {
+        setDir(targetX > xRef.current ? 1 : -1)
+        setWalkMs(Math.max(350, (moveDistance / 85) * 1000))
+        moveTo(targetX)
+      }
     }
     window.addEventListener('mousemove', onMouseMove, { passive: true })
 
     return () => {
       alive = false
       window.clearTimeout(timer)
-      observer.disconnect()
       window.removeEventListener('mousemove', onMouseMove)
     }
   }, [])
 
+  const begging = mode === 'beg'
+  const approaching = mode === 'approach'
   const src = begging
     ? iconCatBeg
-    : phase === 'walk'
+    : approaching || phase === 'walk'
       ? iconCatWalk
       : phase === 'sit'
         ? iconCatSit
@@ -239,13 +266,12 @@ function TileCat() {
   return (
     <div
       ref={wrapRef}
-      className={`tile-cat ${begging ? 'tile-cat-beg' : `tile-cat-${phase}`}`}
+      className={`tile-cat ${begging ? 'tile-cat-beg' : approaching ? 'tile-cat-walk' : `tile-cat-${phase}`}`}
       style={{
         transform: `translateX(${x}px)`,
-        transition: begging
-          ? 'transform 650ms cubic-bezier(.3,.7,.4,1)'
-          : phase === 'walk'
-            ? `transform ${walkMs}ms linear`
+        transition:
+          begging || approaching || phase === 'walk'
+            ? `transform ${walkMs}ms ${approaching || phase === 'walk' ? 'linear' : 'cubic-bezier(.3,.7,.4,1)'}`
             : 'none',
       }}
       aria-hidden="true"
@@ -253,7 +279,7 @@ function TileCat() {
     >
       <img src={src} alt="" style={{ transform: begging ? undefined : `scaleX(${dir})` }} />
       {begging && <span className="beg-heart">♥</span>}
-      {!begging && phase === 'sleep' && (
+      {mode === 'cycle' && phase === 'sleep' && (
         <>
           <span className="zzz zzz-1">z</span>
           <span className="zzz zzz-2">z</span>
