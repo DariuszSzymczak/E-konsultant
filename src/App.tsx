@@ -215,7 +215,6 @@ function TileCat() {
       const catCenterY = catRect.top + catRect.height / 2
       const dx = event.clientX - catCenterX
       const dy = event.clientY - catCenterY
-      const distance = Math.hypot(dx, dy)
       const parentRect = parent.getBoundingClientRect()
       const targetX = Math.min(
         Math.max(0, maxX()),
