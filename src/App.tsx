@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { decodeGrafikFile, parseGrafik } from './grafikParser'
-import { iconWeek, iconMonth, iconMeetings, iconCat } from './statIcons';
+import { iconWeek, iconMonth, iconMeetings, iconCat, iconCatWalk, iconCatSit } from './statIcons';
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -137,6 +137,79 @@ async function supabaseRpc<T>(name: string, body: Record<string, unknown>): Prom
   })
   if (!r.ok) throw new Error(await r.text())
   return r.json() as Promise<T>
+}
+
+// Kotek chodzący po górnej krawędzi kafelki: chodzi, siada i śpi na zmianę.
+function TileCat() {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [phase, setPhase] = useState<'walk' | 'sit' | 'sleep'>('sleep')
+  const [x, setX] = useState(0)
+  const [dir, setDir] = useState(1)
+  const [walkMs, setWalkMs] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    let timer = 0
+    const rand = (min: number, max: number) => min + Math.random() * (max - min)
+    const schedule = (fn: () => void, ms: number) => {
+      timer = window.setTimeout(() => { if (alive) fn() }, ms)
+    }
+    const maxX = () => {
+      const parent = wrapRef.current?.parentElement
+      return Math.max(0, (parent?.clientWidth ?? 600) - 230)
+    }
+    let currentX = Math.max(0, maxX() - 40)
+    setX(currentX)
+
+    const sleep = () => {
+      setPhase('sleep')
+      schedule(() => (Math.random() < 0.6 ? sit() : walk()), rand(6000, 10000))
+    }
+    const sit = () => {
+      setPhase('sit')
+      schedule(() => (Math.random() < 0.5 ? walk() : sleep()), rand(2800, 5200))
+    }
+    const walk = () => {
+      const target = rand(10, Math.max(20, maxX()))
+      const distance = Math.abs(target - currentX)
+      if (distance < 60) { sit(); return }
+      const duration = (distance / 46) * 1000 // ~46 px/s, spokojny spacer
+      setDir(target > currentX ? 1 : -1)
+      setWalkMs(duration)
+      setPhase('walk')
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!alive) return
+        currentX = target
+        setX(target)
+      }))
+      schedule(() => (Math.random() < 0.55 ? sit() : sleep()), duration + 150)
+    }
+    schedule(walk, 3500)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [])
+
+  const src = phase === 'walk' ? iconCatWalk : phase === 'sit' ? iconCatSit : iconCat
+  return (
+    <div
+      ref={wrapRef}
+      className={`tile-cat tile-cat-${phase}`}
+      style={{
+        transform: `translateX(${x}px)`,
+        transition: phase === 'walk' ? `transform ${walkMs}ms linear` : 'none',
+      }}
+      aria-hidden="true"
+      title="Neko patroluje grafik"
+    >
+      <img src={src} alt="" style={{ transform: `scaleX(${dir})` }} />
+      {phase === 'sleep' && (
+        <>
+          <span className="zzz zzz-1">z</span>
+          <span className="zzz zzz-2">z</span>
+          <span className="zzz zzz-3">Z</span>
+        </>
+      )}
+    </div>
+  )
 }
 
 function GrafikDownload({
@@ -377,12 +450,7 @@ function GrafikDownload({
 
   return (
     <section className="card grafik">
-      <div className="sleeping-cat" aria-hidden="true" title="Neko śpi na grafiku">
-        <img src={iconCat} alt="" />
-        <span className="zzz zzz-1">z</span>
-        <span className="zzz zzz-2">z</span>
-        <span className="zzz zzz-3">Z</span>
-      </div>
+      <TileCat />
       <h2>⬇ Grafik NN — dane z bazy</h2>
       {role === 'admin' ? (
         <>
