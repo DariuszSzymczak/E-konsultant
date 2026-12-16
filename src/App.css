@@ -506,3 +506,45 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .tile-cat img, .tile-cat .zzz { animation: none; }
 }
+
+/* Kotek wdrapujący się po lewej stronie ekranu */
+.climbing-cat {
+  position: fixed; bottom: 18px; z-index: 4;
+  left: max(12px, calc(50vw - 680px));
+  width: 118px; height: 196px;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 14px rgba(0,0,0,.45));
+  will-change: transform;
+}
+.climbing-cat img {
+  position: absolute; bottom: 0; left: 50%;
+  translate: -50% 0;
+  max-width: 100%; max-height: 100%; display: block;
+}
+.climbing-cat-climb img { animation: cat-climb-wiggle 0.55s ease-in-out infinite; }
+@keyframes cat-climb-wiggle {
+  0%, 100% { rotate: -2.4deg; margin-bottom: 0; }
+  50% { rotate: 2.4deg; margin-bottom: 7px; }
+}
+.climbing-cat-hang img { animation: cat-hang-sway 0.9s ease-in-out infinite; transform-origin: 50% 0; }
+@keyframes cat-hang-sway {
+  0%, 100% { rotate: -3deg; }
+  50% { rotate: 3deg; }
+}
+.climbing-cat-fall img { animation: cat-fall-spin 0.65s ease-in infinite; }
+@keyframes cat-fall-spin {
+  0% { rotate: -7deg; }
+  100% { rotate: 7deg; }
+}
+.climbing-cat-land img { animation: cat-land-squash 0.55s ease-out 1; transform-origin: 50% 100%; }
+@keyframes cat-land-squash {
+  0% { transform: scale(1.18, 0.78); }
+  45% { transform: scale(0.94, 1.08); }
+  100% { transform: scale(1, 1); }
+}
+@media (max-width: 980px) {
+  .climbing-cat { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .climbing-cat { display: none; }
+}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { decodeGrafikFile, parseGrafik } from './grafikParser'
-import { iconWeek, iconMonth, iconMeetings, iconCat, iconCatWalk, iconCatSit } from './statIcons';
+import { iconWeek, iconMonth, iconMeetings, iconCat, iconCatWalk, iconCatSit, iconCatClimb, iconCatFall } from './statIcons';
 
 type DayEntry = {
   date: string // YYYY-MM-DD
@@ -208,6 +208,70 @@ function TileCat() {
           <span className="zzz zzz-3">Z</span>
         </>
       )}
+    </div>
+  )
+}
+
+// Kotek wdrapujący się po lewej stronie ekranu: wspina się, spada i znowu się wdrapuje.
+function ClimbingCat() {
+  const [phase, setPhase] = useState<'climb' | 'hang' | 'fall' | 'land'>('climb')
+  const [y, setY] = useState(0)
+  const [ms, setMs] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    let timer = 0
+    const rand = (min: number, max: number) => min + Math.random() * (max - min)
+    const schedule = (fn: () => void, delay: number) => {
+      timer = window.setTimeout(() => { if (alive) fn() }, delay)
+    }
+    const climb = () => {
+      const height = Math.min(window.innerHeight * 0.52, 520)
+      const duration = rand(5200, 7200)
+      setMs(duration)
+      setPhase('climb')
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (alive) setY(-height)
+      }))
+      schedule(hang, duration + 100)
+    }
+    const hang = () => {
+      setPhase('hang')
+      schedule(fall, rand(700, 1600))
+    }
+    const fall = () => {
+      setMs(650)
+      setPhase('fall')
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (alive) setY(0)
+      }))
+      schedule(land, 720)
+    }
+    const land = () => {
+      setPhase('land')
+      schedule(climb, rand(1600, 3000))
+    }
+    schedule(climb, 600)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [])
+
+  const src = phase === 'fall' ? iconCatFall : phase === 'land' ? iconCatSit : iconCatClimb
+  return (
+    <div
+      className={`climbing-cat climbing-cat-${phase}`}
+      style={{
+        transform: `translateY(${y}px)`,
+        transition:
+          phase === 'climb'
+            ? `transform ${ms}ms cubic-bezier(.45,.05,.55,.95)`
+            : phase === 'fall'
+              ? `transform ${ms}ms cubic-bezier(.55,0,.85,.4)`
+              : 'none',
+      }}
+      aria-hidden="true"
+      title="Neko się wdrapuje"
+    >
+      <img src={src} alt="" />
     </div>
   )
 }
@@ -936,6 +1000,7 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
 
   return (
     <main className="app">
+      <ClimbingCat />
       <header className="header">
         <div className="logo-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 0 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg>
