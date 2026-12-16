@@ -548,3 +548,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .climbing-cat { display: none; }
 }
+
+/* Kotek wdrapujący się patrzy w stronę kafelki */
+.climbing-cat img { scale: -1 1; }
