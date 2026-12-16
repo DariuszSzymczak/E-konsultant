@@ -43,6 +43,36 @@ function mondayOf(d: Date): Date {
   return copy
 }
 
+
+// Współczynnik: ilość spotkań / ilość godzin w danym dniu
+function ratioOf(entry: DayEntry | undefined): number | null {
+  if (!entry || entry.hours <= 0) return null
+  return entry.clients / entry.hours
+}
+function formatRatio(r: number | null): string {
+  return r === null ? '—' : r.toFixed(2).replace('.', ',')
+}
+function ratioClass(r: number | null): string {
+  if (r === null) return 'ratio ratio-none'
+  if (r > 0.8) return 'ratio ratio-good'
+  if (r >= 0.5) return 'ratio ratio-mid'
+  return 'ratio ratio-bad'
+}
+function ratioEmoji(r: number | null): string {
+  if (r === null) return '😴'
+  if (r > 1) return '🏆🎉'
+  if (r > 0.8) return '😄'
+  if (r >= 0.5) return '🙂'
+  return '😢'
+}
+function RatioValue({ value, emoji = false }: { value: number | null; emoji?: boolean }) {
+  return (
+    <span className={ratioClass(value)}>
+      {formatRatio(value)}{emoji ? ` ${ratioEmoji(value)}` : ''}
+    </span>
+  )
+}
+
 function LineChart({
   title,
   labels,
@@ -55,7 +85,7 @@ function LineChart({
   highlightIndex?: number
 }) {
   const max = Math.max(1, ...values)
-  const ticks = [...new Set([max, Math.ceil((max * 2) / 3), Math.ceil(max / 3), 0])]
+  const ticks = [max, (max * 2) / 3, max / 3, 0]
   const W = 600
   const H = 210
   const top = 22
@@ -67,11 +97,11 @@ function LineChart({
     <section className="card">
       <h2>{title}</h2>
       <div className="chart-wrap">
-        <span className="chart-y-title">umówione spotkania</span>
+        <span className="chart-y-title">współczynnik spotkania / godziny</span>
         <div className="chart-y-axis" aria-hidden="true">
           {ticks.map((tick) => (
             <span key={tick} style={{ bottom: `calc(5.7% + ${(tick / max) * 83.8}%)` }}>
-              {tick}
+              {formatRatio(tick)}
             </span>
           ))}
         </div>
@@ -90,11 +120,11 @@ function LineChart({
                   cx={x(i)} cy={y(v)} r={i === highlightIndex ? 6 : 4}
                   className={`chart-point${i === highlightIndex ? ' today' : ''}`}
                 >
-                  <title>{`${labels[i]}: ${v} umówionych spotkań`}</title>
+                  <title>{`${labels[i]}: współczynnik ${formatRatio(v)}`}</title>
                 </circle>
                 {v > 0 && (
-                  <text x={x(i)} y={y(v) - 10} textAnchor="middle" className="chart-point-value">
-                    {v}
+                  <text x={x(i)} y={y(v) - 10} textAnchor="middle" className={`chart-point-value ${ratioClass(v)}`}>
+                    {formatRatio(v)}
                   </text>
                 )}
               </g>
@@ -373,11 +403,13 @@ function InstallButton() {
 function GrafikDownload({
   onImport,
   onEmployeeChange,
+  onStripChange,
   token,
   role,
 }: {
   onImport: (entries: DayEntry[]) => Promise<void>
   onEmployeeChange: (name: string) => void
+  onStripChange: (strip: { today: string; next: string | null } | null) => void
   token: string
   role: string
 }) {
@@ -567,6 +599,20 @@ function GrafikDownload({
   const shiftLabel = (s: DbShift | undefined) =>
     s ? (s.start && s.end ? `${s.start.replace(':00', '')}–${s.end.replace(':00', '')}` : s.raw) : 'brak zmiany'
 
+
+  // Pasek Dziś / Następna zmiana pokazuje się na górze strony, pod nagłówkiem
+  useEffect(() => {
+    if (selected && isCurrentMonth) {
+      onStripChange({
+        today: shiftLabel(todayShift),
+        next: nextShift ? `${nextShift.day} ${MONTHS[selMonth]} ${shiftLabel(nextShift)}` : null,
+      })
+    } else {
+      onStripChange(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employee, monthKey, employees])
+
   async function importShifts() {
     if (!selected) return
     const entries: DayEntry[] = timedShifts.map((s) => {
@@ -721,21 +767,6 @@ function GrafikDownload({
               )}
             </div>
           </div>
-          {selected && isCurrentMonth && (
-            <div className="today-strip">
-              <span>
-                <strong>Dziś</strong> {shiftLabel(todayShift)}
-              </span>
-              {nextShift && (
-                <span>
-                  <strong>
-                    Następna: {nextShift.day} {MONTHS[selMonth]}
-                  </strong>{' '}
-                  {shiftLabel(nextShift)}
-                </span>
-              )}
-            </div>
-          )}
           {selected && (
             <ul className="schedule">
               {selected.shifts.map((s) => (
@@ -925,6 +956,8 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
   const [hours, setHours] = useState('')
   const [clients, setClients] = useState('')
   const [saveMsg, setSaveMsg] = useState('')
+  const [strip, setStrip] = useState<{ today: string; next: string | null } | null>(null)
+  const [ratioDay, setRatioDay] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   // Statystyki wybranej osoby z bazy — dostępne z dowolnego komputera
@@ -1000,8 +1033,27 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
 
   const weekSum = sum(weekDays)
   const monthSum = sum(monthDays)
-  const perHour = monthSum.hours > 0 ? (monthSum.clients / monthSum.hours).toFixed(2) : '0'
+  const perHour = monthSum.hours > 0 ? monthSum.clients / monthSum.hours : null
 
+
+
+  // Najwyższe współczynniki i wczorajszy, do kafelki na górze strony
+  const bestRatio = (days: Date[]) => {
+    let best: { day: Date; ratio: number } | null = null
+    for (const d of days) {
+      const r = ratioOf(entries[toKey(d)])
+      if (r !== null && (best === null || r > best.ratio)) best = { day: d, ratio: r }
+    }
+    return best
+  }
+  const currentMonthDays = useMemo(() => {
+    const count = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
+    return Array.from({ length: count }, (_, i) => new Date(today.getFullYear(), today.getMonth(), i + 1))
+  }, [today])
+  const bestMonth = bestRatio(currentMonthDays)
+  const bestWeek = bestRatio(currentWeekDays)
+  const yesterdayRatio = ratioOf(entries[toKey(addDays(today, -1))])
+  const dayLabel = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]}`
 
   function changeMonth(delta: number) {
     const next = new Date(viewYear, viewMonth + delta, 1)
@@ -1107,6 +1159,34 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
         <button type="button" className="logout-button" onClick={onLogout}>Wyloguj</button>
       </header>
 
+      {strip && (
+        <div className="today-strip today-strip-top">
+          <span>
+            <strong>Dziś</strong> {strip.today}
+          </span>
+          {strip.next && (
+            <span>
+              <strong>Następna: {strip.next}</strong>
+            </span>
+          )}
+        </div>
+      )}
+
+      <section className="ratio-tile" aria-label="Współczynniki spotkań do godzin">
+        <div className="ratio-row">
+          <span>Najwyższy współczynnik w tym miesiącu{bestMonth ? ` — ${dayLabel(bestMonth.day)}` : ''}</span>
+          <RatioValue value={bestMonth?.ratio ?? null} emoji />
+        </div>
+        <div className="ratio-row">
+          <span>Najwyższy współczynnik w tym tygodniu{bestWeek ? ` — ${dayLabel(bestWeek.day)}` : ''}</span>
+          <RatioValue value={bestWeek?.ratio ?? null} emoji />
+        </div>
+        <div className="ratio-row">
+          <span>Współczynnik ze wczoraj</span>
+          <RatioValue value={yesterdayRatio} emoji />
+        </div>
+      </section>
+
       <section className="summary">
         <div className="card stat stat-blue">
           <img className="stat-icon-img" src={iconWeek} alt="" />
@@ -1121,7 +1201,7 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
         <div className="card stat stat-violet">
           <img className="stat-icon-img" src={iconMeetings} alt="" />
           <span>Spotkania / godzina (miesiąc)</span>
-          <strong>{perHour}</strong>
+          <strong><RatioValue value={perHour} emoji /></strong>
         </div>
       </section>
 
@@ -1146,13 +1226,24 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
                 key === selected ? 'selected' : '',
               ].join(' ')
               return (
-                <button type="button" key={key} className={classes} onClick={() => setSelected(key)}>
+                <button
+                  type="button" key={key} className={classes}
+                  onClick={() => {
+                    setSelected(key)
+                    setRatioDay((prev) => (prev === key ? null : key))
+                  }}
+                >
                   <span className="day-number">{day.getDate()}</span>
                   {entry && (entry.hours > 0 || entry.clients > 0) && (
                     <span className="day-data">{entry.hours} h · {entry.clients} spotk.</span>
                   )}
                   {entry && entry.clients > 0 && (
                     <span className="day-clients">{entry.clients} spotk.</span>
+                  )}
+                  {ratioDay === key && (
+                    <span className="day-ratio">
+                      wsp. <RatioValue value={ratioOf(entry)} />
+                    </span>
                   )}
                 </button>
               )
@@ -1202,20 +1293,21 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
         token={session.token}
         role={session.role}
         onEmployeeChange={setEmployee}
+        onStripChange={setStrip}
         onImport={importToDb}
       />
 
       <LineChart
-        title="Wykres tygodniowy — umówione spotkania"
+        title="Wykres tygodniowy — współczynnik spotkań do godzin"
         labels={currentWeekDays.map((d, i) => `${WEEKDAYS[i]} ${d.getDate()}`)}
-        values={currentWeekDays.map((d) => entries[toKey(d)]?.clients || 0)}
+        values={currentWeekDays.map((d) => ratioOf(entries[toKey(d)]) ?? 0)}
         highlightIndex={currentWeekDays.findIndex((d) => toKey(d) === toKey(today))}
       />
 
       <LineChart
-        title={`Wykres miesięczny — umówione spotkania, ${MONTHS[viewMonth]} ${viewYear}`}
+        title={`Wykres miesięczny — współczynnik spotkań do godzin, ${MONTHS[viewMonth]} ${viewYear}`}
         labels={monthDays.map((d) => String(d.getDate()))}
-        values={monthDays.map((d) => entries[toKey(d)]?.clients || 0)}
+        values={monthDays.map((d) => ratioOf(entries[toKey(d)]) ?? 0)}
         highlightIndex={
           viewYear === today.getFullYear() && viewMonth === today.getMonth()
             ? today.getDate() - 1

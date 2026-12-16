@@ -593,3 +593,32 @@ body {
   box-shadow: 0 8px 20px rgba(255, 195, 2, .28);
 }
 .install-button:hover { filter: brightness(1.06); }
+
+/* Współczynnik spotkań do godzin: pogrubiony, kolor wg progu */
+.ratio { font-weight: 800; }
+.ratio-good { color: #7dff8a; }
+.ratio-mid { color: #ffffff; }
+.ratio-bad { color: #ff6b6b; }
+.ratio-none { color: var(--muted, #b8ab8a); }
+.chart-point-value.ratio-good { fill: #7dff8a; }
+.chart-point-value.ratio-mid { fill: #ffffff; }
+.chart-point-value.ratio-bad { fill: #ff6b6b; }
+
+/* Pasek Dziś / Następna na górze, pod nagłówkiem */
+.today-strip-top { margin-top: 2px; }
+
+/* Półprzezroczysta kafelka ze współczynnikami */
+.ratio-tile {
+  background: rgba(255, 195, 2, .07);
+  border: 1px solid rgba(255, 195, 2, .35);
+  border-radius: 18px;
+  padding: 14px 18px;
+  display: flex; flex-direction: column; gap: 8px;
+  backdrop-filter: blur(6px);
+}
+.ratio-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  font-size: 15px;
+}
+.ratio-row .ratio { font-size: 19px; white-space: nowrap; }
+.day-ratio { display: block; font-size: 12px; margin-top: 2px; }
