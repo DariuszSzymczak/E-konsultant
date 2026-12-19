@@ -653,6 +653,18 @@ function GrafikDownload({
   }
 
 
+  // Godziny z grafiku uzupełniają się same po wybraniu osoby (i zmianie miesiąca),
+  // bez przycisku. Wpisane wcześniej spotkania i godziny są zachowywane.
+  const autoImportedRef = useRef('')
+  useEffect(() => {
+    if (!selected || timedShifts.length === 0) return
+    const key = `${selected.name}|${monthKey}`
+    if (autoImportedRef.current === key) return
+    autoImportedRef.current = key
+    void importShifts()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employee, monthKey, employees])
+
   const printWeeks = (() => {
     const first = new Date(selYear, selMonth, 1)
     const start = mondayOf(first)
@@ -802,12 +814,6 @@ function GrafikDownload({
           )}
           {selected && (
             <div className="actions">
-              <button
-                type="button" className="primary" onClick={() => void importShifts()}
-                disabled={!timedShifts.length}
-              >
-                Wgraj godziny z grafiku do bazy ({timedShifts.length})
-              </button>
               <button
                 type="button" className="print-button"
                 onClick={() => window.print()}
