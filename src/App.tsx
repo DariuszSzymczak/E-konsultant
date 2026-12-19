@@ -1213,7 +1213,12 @@ function MainApp({ session, onLogout, onSessionChange }: { session: Session; onL
 
   const weekSum = sum(weekDays)
   const monthSum = sum(monthDays)
-  const perHour = monthSum.hours > 0 ? monthSum.clients / monthSum.hours : null
+  // Przepracowane = dni do dziś włącznie; wszystkie = cały okres z grafiku
+  const workedSum = (days: Date[]) => sum(days.filter((d) => toKey(d) <= toKey(today)))
+  const weekWorked = workedSum(weekDays)
+  const monthWorked = workedSum(monthDays)
+  const perHour = monthWorked.hours > 0 ? monthWorked.clients / monthWorked.hours : null
+  const fmtHours = (h: number) => (Math.round(h * 100) / 100).toString().replace('.', ',')
 
 
 
@@ -1371,17 +1376,17 @@ function MainApp({ session, onLogout, onSessionChange }: { session: Session; onL
         <div className="card stat stat-blue">
           <img className="stat-icon-img" src={iconWeek} alt="" />
           <span>Tydzień</span>
-          <strong>{weekSum.hours} h · {weekSum.clients} spotkań</strong>
+          <strong>{fmtHours(weekWorked.hours)}/{fmtHours(weekSum.hours)} h</strong><span className="stat-sub">{weekWorked.clients} spotkań</span>
         </div>
         <div className="card stat stat-green">
           <img className="stat-icon-img" src={iconMonth} alt="" />
           <span>Miesiąc ({MONTHS[viewMonth]})</span>
-          <strong>{monthSum.hours} h · {monthSum.clients} spotkań</strong>
+          <strong>{fmtHours(monthWorked.hours)}/{fmtHours(monthSum.hours)} h</strong><span className="stat-sub">{monthWorked.clients} spotkań</span>
         </div>
         <div className="card stat stat-violet">
           <img className="stat-icon-img" src={iconMeetings} alt="" />
-          <span>Spotkania / godzina (miesiąc)</span>
-          <strong><RatioValue value={perHour} emoji /></strong>
+          <span>Współczynnik (miesiąc)</span>
+          <strong className="stat-ratio"><RatioValue value={perHour} emoji /></strong><span className="stat-sub">spotkania / przepracowane godziny</span>
         </div>
       </section>
 
