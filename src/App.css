@@ -101,7 +101,11 @@ body {
 .day-number { font-weight: 800; font-size: 16px; }
 .day-shift { font-size: 12px; font-weight: 600; color: var(--gold-light); white-space: nowrap; }
 .day-shift-short, .day-clients { display: none; }
-.day-data { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.day-data {
+  display: flex; flex-direction: column; gap: 1px;
+  font-size: 11px; font-weight: 700; color: var(--muted); line-height: 1.35;
+}
+.day-data strong { color: #fff; font-weight: 800; }
 
 /* Formularze */
 .editor label, .grafik-creds label, .login-card label {

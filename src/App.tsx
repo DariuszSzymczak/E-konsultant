@@ -1259,10 +1259,10 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
                 >
                   <span className="day-number">{day.getDate()}</span>
                   {entry && (entry.hours > 0 || entry.clients > 0) && (
-                    <span className="day-data">{entry.hours} h · {entry.clients} spotk.</span>
-                  )}
-                  {entry && entry.clients > 0 && (
-                    <span className="day-clients">{entry.clients} spotk.</span>
+                    <span className="day-data">
+                      <span>⏱ <strong>{entry.hours}h</strong></span>
+                      <span>🤝 <strong>{entry.clients}</strong></span>
+                    </span>
                   )}
                   {ratioDay === key && (
                     <span className="day-ratio">
