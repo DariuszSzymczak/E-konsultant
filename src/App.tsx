@@ -609,6 +609,28 @@ function GrafikDownload({
   }
 
   // Pierwsze logowanie osoby (konto zespołowe): graybox z ustawieniem własnego hasła.
+  const [personsWithPassword, setPersonsWithPassword] = useState<string[]>([])
+  const [resetPerson, setResetPerson] = useState('')
+  useEffect(() => {
+    if (role !== 'admin') return
+    supabaseRpc<{ employee: string; has_password: boolean }[]>('get_e_konsultant_persons', {})
+      .then((rows) => setPersonsWithPassword((rows ?? []).filter((r) => r.has_password).map((r) => r.employee)))
+      .catch(() => setPersonsWithPassword([]))
+  }, [role, uploadMsg])
+
+  async function resetPassword() {
+    if (!resetPerson) return
+    if (!window.confirm(`Zresetować hasło osoby ${resetPerson}? Ustawi nowe przy kolejnym wejściu przez login zespołu.`)) return
+    try {
+      await supabaseRpc<boolean>('reset_e_konsultant_person_password', { p_token: token, p_employee: resetPerson })
+      setPersonsWithPassword((prev) => prev.filter((n) => n !== resetPerson))
+      setUploadMsg(`✓ Hasło osoby ${resetPerson} zresetowane. Przy kolejnym wejściu przez login zespołu ustawi nowe.`)
+      setResetPerson('')
+    } catch {
+      setUploadMsg('⚠️ Nie udało się zresetować hasła.')
+    }
+  }
+
   const [showSetPassword, setShowSetPassword] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [newPassword2, setNewPassword2] = useState('')
@@ -757,6 +779,19 @@ function GrafikDownload({
               />
             </label>
           </div>
+          {personsWithPassword.length > 0 && (
+            <div className="actions">
+              <select value={resetPerson} onChange={(e) => setResetPerson(e.target.value)} aria-label="Osoba do resetu hasła">
+                <option value="">— reset hasła osoby —</option>
+                {personsWithPassword.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+              <button type="button" onClick={() => void resetPassword()} disabled={!resetPerson}>
+                Resetuj hasło
+              </button>
+            </div>
+          )}
           {uploadMsg && <p className="grafik-ok">{uploadMsg}</p>}
         </>
       ) : (
