@@ -649,3 +649,28 @@ body {
 
 .day-meetings { display: inline-flex; align-items: center; gap: 4px; }
 .meeting-icon { width: 16px; height: 16px; flex: none; }
+
+/* Graybox pierwszego logowania + logowanie osobiste */
+.graybox-overlay {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(0, 0, 0, .72);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.graybox {
+  background: #232329; color: #f3ecd9;
+  border: 1px solid rgba(255, 195, 2, .35); border-radius: 18px;
+  padding: 22px; max-width: 420px; width: 100%;
+  box-shadow: 0 18px 50px rgba(0,0,0,.6);
+}
+.graybox h3 { margin: 0 0 8px; }
+.graybox p { color: #cfc6ab; line-height: 1.5; }
+.graybox label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; margin-bottom: 12px; }
+.graybox input {
+  background: #17171c; color: #fff; border: 1px solid rgba(255,255,255,.18);
+  border-radius: 10px; padding: 10px 12px; font: inherit;
+}
+.login-divider { text-align: center; margin: 16px 0 4px; }
+.login-card select {
+  background: #17171c; color: #fff; border: 1px solid rgba(255,255,255,.18);
+  border-radius: 10px; padding: 10px 12px; font: inherit; width: 100%;
+}

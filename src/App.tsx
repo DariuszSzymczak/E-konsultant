@@ -424,10 +424,14 @@ function GrafikDownload({
   onStripChange,
   token,
   role,
+  lockedEmployee,
+  onPersonSession,
 }: {
   onImport: (entries: DayEntry[]) => Promise<void>
   onEmployeeChange: (name: string) => void
   onStripChange: (strip: { today: string; next: string | null } | null) => void
+  lockedEmployee: string
+  onPersonSession: (s: Session) => void
   token: string
   role: string
 }) {
@@ -508,7 +512,7 @@ function GrafikDownload({
         setEmployees(list)
         // Pamiętaj ostatnio wybraną osobę na tym urządzeniu: po powrocie
         // i przy zmianie miesiąca jej plan pokazuje się od razu, bez szukania.
-        const remembered = localStorage.getItem(EMPLOYEE_KEY) ?? ''
+        const remembered = lockedEmployee || (localStorage.getItem(EMPLOYEE_KEY) ?? '')
         if (remembered && list.some((e) => e.name === remembered)) {
           setEmployee(remembered)
           setNameSearch(remembered)
@@ -602,6 +606,49 @@ function GrafikDownload({
     setNameSearch(name)
     setListOpen(false)
     setImported(null)
+  }
+
+  // Pierwsze logowanie osoby (konto zespołowe): graybox z ustawieniem własnego hasła.
+  const [showSetPassword, setShowSetPassword] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [newPassword2, setNewPassword2] = useState('')
+  const [setPasswordError, setSetPasswordError] = useState('')
+  const dismissedForRef = useRef('')
+  useEffect(() => {
+    if (role === 'team' && employee && dismissedForRef.current !== employee) {
+      setShowSetPassword(true)
+    } else {
+      setShowSetPassword(false)
+    }
+  }, [employee, role])
+
+  async function submitSetPassword(e: React.FormEvent) {
+    e.preventDefault()
+    if (newPassword.length < 4) { setSetPasswordError('Hasło musi mieć co najmniej 4 znaki.'); return }
+    if (newPassword !== newPassword2) { setSetPasswordError('Hasła nie są takie same.'); return }
+    setSaving(true)
+    setSetPasswordError('')
+    try {
+      const result = await supabaseRpc<{ role: string; token: string; employee: string } | null>(
+        'set_e_konsultant_person_password',
+        { p_token: token, p_employee: employee, p_password: newPassword },
+      )
+      if (result?.token) {
+        setShowSetPassword(false)
+        onPersonSession({
+          token: result.token,
+          role: result.role,
+          employee: result.employee,
+          until: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        })
+      } else {
+        setSetPasswordError('Nie udało się ustawić hasła — może ta osoba ma już własne hasło. Wyloguj się i zaloguj jako ta osoba.')
+      }
+    } catch {
+      setSetPasswordError('Nie udało się połączyć z bazą. Spróbuj ponownie.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const selected = employees.find((e) => e.name === employee)
@@ -740,6 +787,14 @@ function GrafikDownload({
                 ))}
               </select>
             </label>
+            {lockedEmployee ? (
+              <div className="employee-search">
+                <label>
+                  Pracownik
+                  <input type="text" value={lockedEmployee} readOnly />
+                </label>
+              </div>
+            ) : (
             <div className="employee-search">
               <label>
                 Pracownik — wpisz imię lub nazwisko
@@ -796,6 +851,7 @@ function GrafikDownload({
                 </ul>
               )}
             </div>
+            )}
           </div>
           {selected && (
             <ul className="schedule">
@@ -830,6 +886,40 @@ function GrafikDownload({
             </p>
           )}
           {imported && <p className="grafik-ok">✓ {imported}</p>}
+          {showSetPassword && employee && (
+            <div className="graybox-overlay" role="dialog" aria-modal="true">
+              <form className="graybox" onSubmit={(e) => void submitSetPassword(e)}>
+                <h3>To Twoje pierwsze logowanie 👋</h3>
+                <p>
+                  Cześć, <strong>{employee}</strong>! Ustaw własne hasło — od teraz będziesz
+                  logować się nim jako Ty, a Twój grafik i spotkania będą zabezpieczone
+                  przed podglądaniem i zmienianiem przez innych.
+                </p>
+                <label>
+                  Nowe hasło
+                  <input type="password" value={newPassword} autoComplete="new-password" autoFocus
+                    onChange={(e) => setNewPassword(e.target.value)} required />
+                </label>
+                <label>
+                  Powtórz hasło
+                  <input type="password" value={newPassword2} autoComplete="new-password"
+                    onChange={(e) => setNewPassword2(e.target.value)} required />
+                </label>
+                {setPasswordError && <p className="grafik-error">{setPasswordError}</p>}
+                <div className="actions">
+                  <button type="submit" className="primary" disabled={saving}>
+                    {saving ? 'Zapisuję…' : 'Ustaw hasło'}
+                  </button>
+                  <button type="button" onClick={() => {
+                    dismissedForRef.current = employee
+                    setShowSetPassword(false)
+                  }}>
+                    Później
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
           {selected && (
             <div className="print-sheet">
                 <table className="print-calendar">
@@ -877,7 +967,7 @@ function GrafikDownload({
 
 const AUTH_KEY = 'e-konsultant-auth-v1'
 
-type Session = { token: string; role: string; until: number }
+type Session = { token: string; role: string; until: number; employee?: string }
 
 function loadSession(): Session | null {
   try {
@@ -895,6 +985,46 @@ function LoginGate({ onSuccess }: { onSuccess: (s: Session) => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [persons, setPersons] = useState<{ employee: string; has_password: boolean }[]>([])
+  const [person, setPerson] = useState('')
+  const [personPassword, setPersonPassword] = useState('')
+  const [personError, setPersonError] = useState('')
+
+  useEffect(() => {
+    supabaseRpc<{ employee: string; has_password: boolean }[]>('get_e_konsultant_persons', {})
+      .then((rows) => setPersons(rows ?? []))
+      .catch(() => setPersons([]))
+  }, [])
+
+  async function submitPerson(e: React.FormEvent) {
+    e.preventDefault()
+    if (!person) { setPersonError('Wybierz swoją osobę z listy.'); return }
+    setBusy(true)
+    setPersonError('')
+    try {
+      const result = await supabaseRpc<{ role: string; token: string; employee: string } | null>(
+        'login_e_konsultant_person',
+        { p_employee: person, p_password: personPassword },
+      )
+      if (result?.token) {
+        const session: Session = {
+          token: result.token,
+          role: result.role,
+          employee: result.employee,
+          until: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        }
+        localStorage.setItem(AUTH_KEY, JSON.stringify(session))
+        localStorage.setItem(EMPLOYEE_KEY, result.employee)
+        onSuccess(session)
+      } else {
+        setPersonError('Nieprawidłowe hasło dla tej osoby.')
+      }
+    } catch {
+      setPersonError('Nie udało się połączyć z bazą. Sprawdź internet i spróbuj ponownie.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -931,15 +1061,40 @@ function LoginGate({ onSuccess }: { onSuccess: (s: Session) => void }) {
         </div>
         <h1>E-Konsultant</h1>
         <p className="hint">Zaloguj się, aby zobaczyć grafik.</p>
+        {persons.some((p) => p.has_password) && (
+          <>
+            <label>
+              Twoja osoba
+              <select value={person} onChange={(e) => setPerson(e.target.value)}>
+                <option value="">— wybierz siebie z listy —</option>
+                {persons.filter((p) => p.has_password).map((p) => (
+                  <option key={p.employee} value={p.employee}>{p.employee}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Twoje hasło
+              <input
+                type="password" value={personPassword} autoComplete="current-password"
+                onChange={(e) => setPersonPassword(e.target.value)}
+              />
+            </label>
+            {personError && <p className="grafik-error">{personError}</p>}
+            <button type="button" className="primary login-button" disabled={busy} onClick={(e) => void submitPerson(e)}>
+              {busy ? 'Sprawdzam…' : 'Zaloguj się jako ja'}
+            </button>
+            <p className="hint login-divider">Jesteś po raz pierwszy? Zaloguj się loginem zespołu poniżej i wybierz swoją osobę — ustawisz własne hasło.</p>
+          </>
+        )}
         <label>
-          Login
+          Login zespołu
           <input
             type="text" value={login} autoComplete="username" autoFocus
             onChange={(e) => setLogin(e.target.value)} required
           />
         </label>
         <label>
-          Hasło
+          Hasło zespołu
           <input
             type="password" value={password} autoComplete="current-password"
             onChange={(e) => setPassword(e.target.value)} required
@@ -960,6 +1115,7 @@ export default function App() {
   return (
     <MainApp
       session={session}
+      onSessionChange={setSession}
       onLogout={() => {
         localStorage.removeItem(AUTH_KEY)
         setSession(null)
@@ -968,7 +1124,7 @@ export default function App() {
   )
 }
 
-function MainApp({ session, onLogout }: { session: Session; onLogout: () => void }) {
+function MainApp({ session, onLogout, onSessionChange }: { session: Session; onLogout: () => void; onSessionChange: (s: Session) => void }) {
   const today = useMemo(() => new Date(), [])
   const [employee, setEmployee] = useState('')
   const [entries, setEntries] = useState<Record<string, DayEntry>>({})
@@ -1323,6 +1479,11 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
         token={session.token}
         role={session.role}
         onEmployeeChange={setEmployee}
+        lockedEmployee={session.role === 'person' ? (session.employee ?? '') : ''}
+        onPersonSession={(s) => {
+          localStorage.setItem(AUTH_KEY, JSON.stringify(s))
+          onSessionChange(s)
+        }}
         onStripChange={setStrip}
         onImport={importToDb}
       />
