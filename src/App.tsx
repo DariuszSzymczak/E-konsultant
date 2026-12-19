@@ -1263,14 +1263,8 @@ function MainApp({ session, onLogout }: { session: Session; onLogout: () => void
                       <span>⏱ <strong>{entry.hours}h</strong></span>
                       <span className="day-meetings">
                         <svg className="meeting-icon" viewBox="0 0 24 24" aria-hidden="true">
-                          <circle cx="10" cy="8" r="3.4" fill="#ffc302" />
-                          <path d="M3.6 20c.7-3.4 3.2-5 6.4-5s5.7 1.6 6.4 5z" fill="#ffc302" />
-                          <path d="M5.4 8.6a4.9 4.9 0 0 1 9.2 0" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
-                          <rect x="3.9" y="8.2" width="2.6" height="4.2" rx="1.3" fill="#fff" />
-                          <rect x="13.5" y="8.2" width="2.6" height="4.2" rx="1.3" fill="#fff" />
-                          <path d="M14.8 12.4c0 1.7-1.2 2.6-3 2.8" fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
-                          <circle cx="18.2" cy="17.8" r="4.6" fill="#22c55e" stroke="#0b0b0f" strokeWidth="1.2" />
-                          <path d="M16.1 17.9l1.5 1.5 2.7-3" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+                          <circle cx="12" cy="12" r="10" fill="#22c55e" />
+                          <path d="M7.5 12.4l3 3 6-6.6" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                         <strong>{entry.clients}</strong>
                       </span>
