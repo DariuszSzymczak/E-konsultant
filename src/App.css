@@ -646,3 +646,6 @@ body {
   background: #232327;
   color: #ffffff;
 }
+
+.day-meetings { display: inline-flex; align-items: center; gap: 4px; }
+.meeting-icon { width: 16px; height: 16px; flex: none; }
