@@ -130,7 +130,7 @@ function LineChart({
               </g>
             ))}
           </svg>
-          <div className="chart-x-labels">
+          <div className={`chart-x-labels${labels.length > 14 ? ' dense' : ''}`}>
             {labels.map((label, i) => (
               <span key={`${label}-${i}`} className={i === highlightIndex ? 'today' : ''}>
                 {label}
